@@ -208,7 +208,8 @@ const fila = `<!doctype html><html><head><meta charset="utf-8"><style>${CSS}</st
 ${Object.entries(PERSONAJES).map(([n, f], i) => `<g transform="translate(${180 + i * 306} ${i === 3 ? 470 : 420}) scale(.62)">${f()}</g><text x="${180 + i * 306}" y="680" text-anchor="middle" font-family="system-ui" font-size="28" font-weight="700" fill="#cfd6ff">${['Astro', 'Peluchín', 'Fantasmita', 'Aliencito'][i]}</text>`).join('')}
 </svg></body></html>`;
 
-(async () => {
+module.exports = { DEFS, cuarto, CSS, carita, cachetes, visor, sombraPiso, CIAN };
+if (require.main === module) (async () => {
   const b = await chromium.launch();
   // Fotos
   const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
