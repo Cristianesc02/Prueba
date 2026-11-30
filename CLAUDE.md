@@ -1,28 +1,29 @@
-# Troco — instrucciones para el agente que corre en el Mac de Cristian
+# Troco — instrucciones para el agente
 
 Cristian no es técnico: **no le pidas que escriba comandos**. Hazlo todo tú y pídele solo lo físico
-(conectar el cable, aceptar un aviso en la tablet). Habla en español colombiano, corto.
+(tocar algo en la tablet, aceptar un aviso). Habla en español colombiano, corto.
 
 ## Qué es
-Troco es una PWA ya publicada en https://cristianesc02.github.io/Prueba/ (rama `gh-pages` de este repo).
-Corre 100 % en Chrome de la tablet y habla directo con Gemini Live. **No hay servidor, ni Termux, ni Node en la tablet.**
-Ignora cualquier instalación vieja con Termux (`~/troco` con `npm run mock`, `push-to-tablet.sh`, `termux-setup.sh`): ese diseño se abandonó.
+Asistente de voz con cara animada para su tablet (Lenovo TB336FU, Android 16, arm64).
 
-Tablet: Lenovo TB336FU, Android 16, arm64, Chrome 158, serial HA2AAARH.
+- **Página** (este repo, publicada desde la rama `gh-pages` en https://cristianesc02.github.io/Prueba/):
+  cara (`face.js`), widgets y animaciones (`widgets.js`), memoria local (`memory.js`), acciones (`tools.js`),
+  escucha de la palabra clave «Hola Troco» (`oido.js`).
+- **Cerebros** (⚙): por defecto `gratis.js` = voz de Chrome/Android + Groq (clave gratis, sin tarjeta);
+  opcional `live.js` = Gemini Live (a Cristian le pide pago, no lo usa).
+- **App de Android** (`android/`, se instala con `troco.apk`): WebView que carga la página y le da, vía
+  `nativo.js` ↔ `MainActivity.java`, el reconocimiento de voz y las voces de Android (escucha sin tocar,
+  sin bip, voces masculinas). Es lo que usa Cristian.
+- No hay servidor, ni Termux, ni Node en la tablet. Ignora el diseño viejo con Termux.
+- Todo (notas, timers, claves) vive en el almacenamiento de la app en la tablet.
 
-## Tarea: instalar Troco en la tablet
-1. `bash scripts/instalar-en-tablet.sh` (consigue adb, espera la tablet, abre Troco en Chrome, toma captura en /tmp/tablet.png).
-2. Mira la captura. Instálala como app: menú ⋮ de Chrome → «Agregar a pantalla principal» / «Instalar app» → «Instalar».
-   Toca con `adb shell input tap X Y` según la captura (`adb exec-out screencap -p > /tmp/tablet.png` después de cada paso; mira la imagen antes de tocar).
-   Chrome crea una app real (WebAPK) con el ícono `icon-512.png`, que abre a pantalla completa.
-3. Abre la app instalada desde el launcher y verifica con captura que se ve la cara dormida.
-4. La clave de Gemini: pídesela a Cristian y que él la pegue en ⚙ → «Clave de Gemini» → «Probar conexión» → «Guardar»
-   (o escríbela tú con `adb shell input text` si él te la da; **nunca** la guardes en el repo ni en archivos).
-5. Que toque la cara, acepte el micrófono y le hable. Confirma con captura.
+## Publicar cambios
+1. `node tests/e2e.mjs` (Playwright; simula Gemini, Groq, Chrome y el puente nativo).
+2. Commit en la rama de trabajo y `git push origin HEAD:gh-pages`. La tablet lo recibe al reabrir Troco.
+3. Si cambias `android/`: compila con `gradle assembleRelease` (SDK en `ANDROID_HOME`, firma con
+   `TROCO_KEYSTORE` / `TROCO_KEYSTORE_PASS`) y copia el APK a `troco.apk`. **La llave de firma no está en el
+   repo**; sin la misma llave, la tablet no acepta la actualización y toca desinstalar (antes: ⚙ → Copia de seguridad).
 
-## Cambiar ícono, nombre, cara, acciones
-- Ícono: `icon.svg` → regenera `icon-192.png` / `icon-512.png`. Nombre de la app: `manifest.json`.
-- Expresiones: `face.js` (`EXPRESIONES`). Acciones: `tools.js`. Valores por defecto: `config.js`.
-- Publicar cambios: commit y `git push origin HEAD:gh-pages`. La tablet los recibe sola al reabrir la app
-  (si cambiaste ícono o nombre, desinstala y reinstala la app en la tablet).
-- Prueba antes de publicar: `node tests/e2e.mjs` (necesita Playwright).
+## Reglas
+- Nunca guardes claves (Groq, Gemini, Google) en el repo: el repo es público.
+- Los límites de las acciones van en código (`tools.js`), no en el prompt.
