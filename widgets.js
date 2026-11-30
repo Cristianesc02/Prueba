@@ -57,6 +57,7 @@ const ESTILO = {
   hecha: { icono: '🎉', titulo: 'Tarea hecha', destino: '#ins-tareas' },
   trabajo: { icono: '⏱', titulo: 'Midiendo tiempo', destino: '#trabajo' },
   telegram: { icono: '📨', titulo: 'Enviado a Telegram', destino: null },
+  musica: { icono: '🎵', titulo: 'Poniendo música', destino: null },
   notion: { icono: '📓', titulo: 'Guardado en Notion', destino: null },
   evento: { icono: '📅', titulo: 'Evento agendado', destino: null },
   drive: { icono: '☁️', titulo: 'Google Drive', destino: null },
@@ -80,6 +81,7 @@ function mostrarTarjeta(tipo, texto, detalle) {
   el.innerHTML = `<div class="t-icono">${e.icono}</div><div><div class="t-titulo">${e.titulo}</div><div class="t-texto">${esc(texto)}</div>${detalle ? `<div class="t-detalle">${esc(detalle)}</div>` : ''}</div>`;
   $('#widgets').appendChild(el);
   blip();
+  window.trocoCara?.mirarHacia(0, 0.9, 2400); // Troco mira la tarjeta que sale
   requestAnimationFrame(() => el.classList.add('entra'));
   setTimeout(() => {
     const destino = e.destino && $(e.destino);

@@ -131,6 +131,24 @@ export const DECLARACIONES = {
     description: 'Guarda una copia de toda la memoria (notas, tareas, datos) en Google Drive.',
     parameters: { type: 'OBJECT', properties: {} },
   },
+  musica: {
+    description:
+      'Pone música o podcasts en Spotify y la controla. accion: reproducir (con "que" = canción, artista, álbum, playlist, género o podcast; vacío = música aleatoria), ' +
+      'buscar (abre la búsqueda en Spotify), pausar, seguir, siguiente, anterior, volumen ("subir", "bajar" o un porcentaje).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        accion: S('Qué hacer.', { enum: ['reproducir', 'buscar', 'pausar', 'seguir', 'siguiente', 'anterior', 'volumen'] }),
+        que: S('Qué poner o buscar: "Despacito", "Karol G", "Un verano sin ti", "lofi para concentrarse", "podcast La Pulla". Para volumen: subir, bajar o 0-100.'),
+        tipo: S('Qué es.', { enum: ['cancion', 'artista', 'album', 'playlist', 'genero', 'podcast', 'aleatorio'] }),
+      },
+      required: ['accion'],
+    },
+  },
+  buscar_info: {
+    description: 'Busca información en Wikipedia sobre un tema, artista, álbum, podcast, persona o lugar. Úsalo cuando no estés seguro de un dato.',
+    parameters: { type: 'OBJECT', properties: { tema: S('Qué buscar.') }, required: ['tema'] },
+  },
   festivos: {
     description: 'Próximos días festivos (por defecto de Colombia). Úsalo con "cuándo es el próximo festivo", "hay puente".',
     parameters: { type: 'OBJECT', properties: { pais: S('Código del país, CO por defecto.'), cantidad: { type: 'INTEGER', description: 'Cuántos mostrar (por defecto 3).' } } },
@@ -200,6 +218,8 @@ export function crearAcciones(permisos, app) {
     pausas_activas: ({ minutos = 50 }) => app.pausasActivas(minutos),
     tasa_cambio: (args) => app.tasaCambio(args),
     festivos: (args) => app.festivos(args),
+    musica: (args) => app.musica(args),
+    buscar_info: ({ tema }) => app.buscarInfo(tema),
     enviar_telegram: ({ texto }) => app.enviarTelegram(texto),
     notion: ({ texto, tipo }) => app.guardarEnNotion(texto, tipo),
     gmail: ({ cantidad }) => app.gmail(cantidad),

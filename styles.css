@@ -221,3 +221,13 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 #pista.trabajando { animation: none; opacity: .95; color: var(--ojo); font-size: 18px; bottom: 11vh; }
 #pista.trabajando::before { content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 10px; vertical-align: -2px; border: 2px solid var(--ojo); border-right-color: transparent; border-radius: 50%; animation: gira .8s linear infinite; }
 @keyframes gira { to { transform: rotate(360deg); } }
+
+#actualizar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; background: var(--ojo); color: #002a2e; border: 0; font-weight: 700; border-radius: 999px; padding: 10px 18px; box-shadow: 0 8px 30px #0008; }
+
+/* Ícono de lo que está haciendo + juegos */
+#cara.con-icono .cargando { opacity: 0 !important; }
+#cara .icono-trabajo { font-size: 34px; text-anchor: middle; dominant-baseline: middle; animation: flota-icono 1.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes flota-icono { 50% { transform: translateY(-6px) rotate(-6deg) scale(1.08); } }
+#cara .escena .pelota { fill: #ffb347; filter: drop-shadow(0 0 8px #ffb347); }
+#cara .escena .lucecita { fill: #fff6a0; filter: drop-shadow(0 0 10px #fff27a) drop-shadow(0 0 4px #fff); }
+#cara .escena .bloque-lego { filter: drop-shadow(0 2px 4px #0008); }

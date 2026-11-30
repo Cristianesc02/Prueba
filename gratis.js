@@ -26,7 +26,7 @@ export async function elegirModeloGroq(clave = claveGroq()) {
 }
 
 // Convierte las declaraciones estilo Gemini (tipos en mayúscula) al formato OpenAI.
-function aOpenAI(decl) {
+export function aOpenAI(decl) {
   const conv = (s) => {
     if (!s || typeof s !== 'object') return s;
     const o = Array.isArray(s) ? s.map(conv) : { ...s };

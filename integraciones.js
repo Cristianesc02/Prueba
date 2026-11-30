@@ -51,6 +51,27 @@ export const telegram = {
     }).then((x) => x.json());
     return r.ok ? { ok: true } : { ok: false, error: r.description || 'Telegram no aceptó el mensaje' };
   },
+  // Recibe lo que Cristian le escribe al bot (solo de SU chat) mientras Troco está abierto.
+  async escuchar(alRecibir, debeSeguir) {
+    let offset = +localStorage.getItem('troco.telegram.offset') || 0;
+    while (debeSeguir()) {
+      const { token, chat } = telegram.config();
+      if (!token || !chat) return;
+      try {
+        const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/getUpdates?timeout=25&offset=${offset}&allowed_updates=${encodeURIComponent('["message"]')}`).then((x) => x.json());
+        for (const u of r.result || []) {
+          offset = u.update_id + 1;
+          localStorage.setItem('troco.telegram.offset', String(offset));
+          const m = u.message;
+          // Seguridad: solo obedece al chat de Cristian; cualquier otro se ignora.
+          if (m && String(m.chat?.id) === String(chat) && m.text) await alRecibir(m.text);
+        }
+        await new Promise((res) => setTimeout(res, r.ok ? 700 : 15000));
+      } catch {
+        await new Promise((res) => setTimeout(res, 10000));
+      }
+    }
+  },
   // Después de escribirle /start al bot, encuentra el chat de Cristian.
   async detectarChat(token) {
     const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/getUpdates`).then((x) => x.json());

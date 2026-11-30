@@ -3,7 +3,7 @@ import { Cara } from './face.js';
 import { memoria } from './memory.js';
 import { crearAcciones, DECLARACIONES } from './tools.js';
 import { SesionLive, listarModelos, elegirModeloVoz, elegirModeloTexto, resumir, traducirError } from './live.js';
-import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq, decirPrueba } from './gratis.js';
+import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq, decirPrueba, pedirLLM, aOpenAI } from './gratis.js';
 import * as w from './widgets.js';
 import { Oido } from './oido.js';
 import { esApp, alarmas } from './nativo.js';
@@ -30,6 +30,7 @@ const clave = () => localStorage.getItem(KEY_CLAVE) || '';
 
 // ---------- Cara ----------
 const cara = new Cara($('#cara'));
+window.trocoCara = cara;
 cara.setColor(ajustes.colorOjos);
 cara.setEstado('durmiendo');
 document.title = ajustes.nombre;
@@ -100,6 +101,7 @@ const HACIENDO = {
 function trabajando(nombre) {
   const el = $('#pista');
   if (nombre === null) {
+    cara.haciendo(null);
     el.classList.remove('trabajando');
     pintarPista();
     if (sesion) el.hidden = true;
@@ -108,6 +110,7 @@ function trabajando(nombre) {
   el.hidden = false;
   el.classList.add('trabajando');
   el.textContent = HACIENDO[nombre] || 'Trabajando en eso…';
+  cara.haciendo(nombre || null);
 }
 
 // Lo que dice Troco también mueve la cara (risa, celebración, duda).
@@ -129,6 +132,44 @@ function permisosEfectivos() {
 
 const app = {
   cara,
+  // ---------- Música ----------
+  musica({ accion = 'reproducir', que = '', tipo = '' }) {
+    const N = window.TrocoNativo;
+    const consulta = tipo === 'podcast' && que && !/podcast/i.test(que) ? `${que} podcast` : que;
+    if (!N?.musica) {
+      // En Chrome: abre Spotify web con la búsqueda.
+      if (accion === 'reproducir' || accion === 'buscar') {
+        window.open(`https://open.spotify.com/search/${encodeURIComponent(consulta || 'top colombia')}`, '_blank');
+        return { ok: true, nota: 'Abrí Spotify en el navegador. Para que reproduzca solo, usa la app de Android de Troco.' };
+      }
+      return { ok: false, error: 'Controlar la música solo funciona en la app de Android de Troco.' };
+    }
+    if (accion === 'reproducir' && !consulta) {
+      // Aleatoria: Spotify elige y reproduce.
+      const r = N.musica('reproducir', '', '', true);
+      w.tarjetaVuela('musica', 'Música aleatoria', 'Spotify');
+      return { ok: r !== 'ninguna', app: r };
+    }
+    const r = N.musica(accion, String(consulta), tipo === 'aleatorio' ? '' : tipo, true);
+    if (r === 'ninguna') return { ok: false, error: 'No encontré Spotify ni otra app de música en la tablet.' };
+    if (accion === 'reproducir') w.tarjetaVuela('musica', consulta, r === 'spotify' ? 'en Spotify' : '');
+    if (accion === 'volumen') return { ok: true, volumen: r + '%' };
+    if (accion === 'reproducir') cara.reaccionar('feliz');
+    return { ok: true, app: r, nota: accion === 'reproducir' ? 'Spotify se abre un momento y vuelvo a la pantalla.' : '' };
+  },
+  async buscarInfo(tema) {
+    const base = 'https://es.wikipedia.org';
+    const b = await fetch(`${base}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(tema)}&srlimit=1&format=json&origin=*`).then((r) => r.json());
+    const titulo = b.query?.search?.[0]?.title;
+    if (!titulo) return { ok: false, error: 'No encontré nada sobre eso.' };
+    const r = await fetch(`${base}/api/rest_v1/page/summary/${encodeURIComponent(titulo)}`).then((x) => x.json());
+    w.panelHTML(
+      r.title || titulo,
+      `<div class="bloque" style="--i:0">${r.thumbnail?.source ? `<img src="${w.esc(r.thumbnail.source)}" alt="" style="float:right;max-width:140px;border-radius:12px;margin-left:12px">` : ''}<p>${w.esc(r.extract || '')}</p><p class="ayuda">Fuente: Wikipedia</p></div>`,
+    );
+    return { ok: true, titulo: r.title, resumen: (r.extract || '').slice(0, 1200), nota: 'Ya se ve en pantalla; cuéntalo corto y natural.' };
+  },
+
   // ---------- Conexiones ----------
   async enviarTelegram(texto) {
     const r = await telegram.enviar(texto);
@@ -755,6 +796,7 @@ function abrirAjustes() {
   $('#notionToken').value = notion.config().token || '';
   $('#notionPagina').value = notion.config().pagina || '';
   $('#respaldoDiario').checked = !!ajustes.respaldoDiario;
+  $('#pedidosTelegram').checked = !!ajustes.pedidosTelegram;
   $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
   mostrarMotor();
   const vs = vocesDelSistema();
@@ -858,6 +900,7 @@ $('#form').addEventListener('submit', (e) => {
     motor: $('#motor').value,
     modeloClaude: $('#modeloClaude').value,
     respaldoDiario: $('#respaldoDiario').checked,
+    pedidosTelegram: $('#pedidosTelegram').checked,
     vozSistema: $('#vozSistema').value,
     tonoVoz: +$('#tonoVoz').value,
     velocidadVoz: +$('#velocidadVoz').value,
@@ -875,6 +918,7 @@ $('#form').addEventListener('submit', (e) => {
   toast('Guardado ✔');
   prepararOido();
   escucharSiempre();
+  escucharTelegram();
 });
 
 $('#exportar').addEventListener('click', () => {
@@ -988,6 +1032,78 @@ setTimeout(async () => {
     } catch {}
   }
 }, 15000);
+// ---------- ¿Hay versión nueva de la app de Android? ----------
+setTimeout(async () => {
+  const N = window.TrocoNativo;
+  if (!N?.version) return;
+  try {
+    const v = await fetch('version.json', { cache: 'no-store' }).then((r) => r.json());
+    if (v.apk > N.version()) {
+      const b = document.createElement('button');
+      b.id = 'actualizar';
+      b.textContent = '⬆️ Hay una versión nueva de Troco · Instalar';
+      b.onclick = (e) => {
+        e.stopPropagation();
+        if (N.abrirEnNavegador) N.abrirEnNavegador(new URL('troco.apk', location.href).href);
+        else toast('Abre cristianesc02.github.io/Prueba/troco.apk en Chrome para actualizar', 9000);
+      };
+      document.body.appendChild(b);
+    }
+  } catch {}
+}, 5000);
+
+// ---------- Pedidos por Telegram: Cristian le escribe al bot y Troco lo hace ----------
+let historialTelegram = [];
+async function responderTelegram(texto) {
+  toast('📨 Telegram: ' + texto.slice(0, 80), 5000);
+  cara.reaccionar('asentir');
+  trabajando('');
+  const acciones = crearAcciones(permisosEfectivos(), app);
+  const tools = aOpenAI(acciones.declaraciones);
+  const sistema = instrucciones() + '\n\nEste mensaje llegó por Telegram (Cristian te escribe desde el celular). Haz lo que pide con tus herramientas y responde por escrito, corto, puedes usar emojis.';
+  historialTelegram.push({ role: 'user', content: texto });
+  historialTelegram = historialTelegram.slice(-16);
+  while (historialTelegram.length && historialTelegram[0].role !== 'user') historialTelegram.shift();
+  let respuesta = '';
+  try {
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      const msg = await pedirLLM([{ role: 'system', content: sistema }, ...historialTelegram], tools);
+      if (msg.tool_calls?.length) {
+        historialTelegram.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls, _claude: msg._claude });
+        for (const tc of msg.tool_calls) {
+          let args = {};
+          try {
+            args = JSON.parse(tc.function.arguments || '{}');
+          } catch {}
+          trabajando(tc.function.name);
+          let r;
+          try {
+            r = await acciones.ejecutar(tc.function.name, args);
+          } catch (e) {
+            r = { ok: false, error: String(e.message || e) };
+          }
+          historialTelegram.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(r) });
+        }
+        continue;
+      }
+      respuesta = (msg.content || '').trim();
+      historialTelegram.push({ role: 'assistant', content: respuesta, _claude: msg._claude });
+      break;
+    }
+  } catch (e) {
+    respuesta = '⚠️ ' + e.message;
+  }
+  trabajando(null);
+  await telegram.enviar(respuesta || 'Listo ✅');
+}
+let telegramActivo = false;
+function escucharTelegram() {
+  if (telegramActivo || !telegram.configurado() || ajustes.motor === 'gemini' || !ajustes.pedidosTelegram) return;
+  telegramActivo = true;
+  telegram.escuchar(responderTelegram, () => telegram.configurado() && ajustes.pedidosTelegram).finally(() => (telegramActivo = false));
+}
+setTimeout(escucharTelegram, 3000);
+
 // La app de Android necesita saber de Telegram para avisar con Troco cerrado.
 {
   const c = telegram.config();

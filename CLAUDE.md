@@ -16,13 +16,17 @@ Asistente de voz con cara animada para su tablet (Lenovo TB336FU, Android 16, ar
   sin bip, voces masculinas). Es lo que usa Cristian.
 - No hay servidor, ni Termux, ni Node en la tablet. Ignora el diseño viejo con Termux.
 - Todo (notas, timers, claves) vive en el almacenamiento de la app en la tablet.
+- Más módulos: `agenda.js` (recordatorios con fecha/repetición), `integraciones.js` (Telegram: avisos y pedidos
+  solo desde su chat; Notion vía puente nativo; Google con inicio de sesión nativo), `claude.js` (cerebro opcional de pago).
+- La app de Android también: alarmas del sistema con la app cerrada (`Alarmas.java`, `AlarmReceiver.java`),
+  música con Spotify (`musica` en el puente). Al subir `versionCode`, actualiza `version.json` para que la app avise.
 
 ## Publicar cambios
 1. `node tests/e2e.mjs` (Playwright; simula Gemini, Groq, Chrome y el puente nativo).
 2. Commit en la rama de trabajo y `git push origin HEAD:gh-pages`. La tablet lo recibe al reabrir Troco.
 3. Si cambias `android/`: compila con `gradle assembleRelease` (SDK en `ANDROID_HOME`, firma con
    `TROCO_KEYSTORE` / `TROCO_KEYSTORE_PASS`) y copia el APK a `troco.apk`. **La llave de firma no está en el
-   repo**; sin la misma llave, la tablet no acepta la actualización y toca desinstalar (antes: ⚙ → Copia de seguridad).
+   repo** (huella SHA-1 FC:1E:5A:FD:BF:D7:04:10:D5:8D:C1:78:7A:C3:AA:22:2E:92:4D:3E, registrada en Google); sin la misma llave, la tablet no acepta la actualización y toca desinstalar (antes: ⚙ → Copia de seguridad).
 
 ## Reglas
 - Nunca guardes claves (Groq, Gemini, Google) en el repo: el repo es público.

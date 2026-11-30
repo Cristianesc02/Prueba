@@ -27,6 +27,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import android.net.Uri;
+import android.app.SearchManager;
+import android.provider.MediaStore;
+import android.view.KeyEvent;
 import android.webkit.WebResourceRequest;
 
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
@@ -245,6 +248,65 @@ public class MainActivity extends Activity {
                 if (con != null) con.disconnect();
             }
         }).start();
+    }
+
+    // ---------- Música (Spotify u otra app de música) ----------
+    static final String SPOTIFY = "com.spotify.music";
+
+    private boolean instalada(String paquete) {
+        try {
+            getPackageManager().getPackageInfo(paquete, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Pide a Spotify (o la app de música) que busque y reproduzca, como hace el Asistente de Google. */
+    private String reproducir(String consulta, String tipo) {
+        Intent i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
+        String q = consulta == null ? "" : consulta;
+        i.putExtra(SearchManager.QUERY, q);
+        String foco = "vnd.android.cursor.item/*";
+        if ("artista".equals(tipo)) { foco = MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE; i.putExtra(MediaStore.EXTRA_MEDIA_ARTIST, q); }
+        else if ("album".equals(tipo)) { foco = MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE; i.putExtra(MediaStore.EXTRA_MEDIA_ALBUM, q); }
+        else if ("cancion".equals(tipo)) { foco = "vnd.android.cursor.item/audio"; i.putExtra(MediaStore.EXTRA_MEDIA_TITLE, q); }
+        else if ("playlist".equals(tipo)) { foco = MediaStore.Audio.Playlists.ENTRY_CONTENT_TYPE; i.putExtra("android.intent.extra.playlist", q); }
+        else if ("genero".equals(tipo)) { foco = MediaStore.Audio.Genres.ENTRY_CONTENT_TYPE; i.putExtra("android.intent.extra.genre", q); }
+        if (!q.isEmpty()) i.putExtra(MediaStore.EXTRA_MEDIA_FOCUS, foco);
+        if (instalada(SPOTIFY)) i.setPackage(SPOTIFY);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+            return instalada(SPOTIFY) ? "spotify" : "otra";
+        } catch (Exception e) {
+            return "ninguna";
+        }
+    }
+
+    private String buscarEnSpotify(String q) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(q)));
+            if (instalada(SPOTIFY)) i.setPackage(SPOTIFY);
+            else i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/" + Uri.encode(q)));
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return "ok";
+        } catch (Exception e) {
+            return "ninguna";
+        }
+    }
+
+    private void teclaMultimedia(int codigo) {
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, codigo));
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, codigo));
+    }
+
+    /** Spotify se abre encima; Troco vuelve a la pantalla para seguir escuchándote (la música sigue sonando). */
+    private void volverATroco() {
+        try {
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) {
+        }
     }
 
     // ---------- Pantalla ----------
@@ -487,7 +549,51 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() {
-            return 2;
+            return 3;
+        }
+
+        @JavascriptInterface
+        public String musica(String accion, String consulta, String tipo, boolean volver) {
+            switch (accion) {
+                case "reproducir": {
+                    String r = reproducir(consulta, tipo);
+                    if (volver && !"ninguna".equals(r)) ui.postDelayed(MainActivity.this::volverATroco, 4000);
+                    return r;
+                }
+                case "buscar":
+                    return buscarEnSpotify(consulta);
+                case "pausar": teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PAUSE); return "ok";
+                case "seguir": teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PLAY); return "ok";
+                case "siguiente": teclaMultimedia(KeyEvent.KEYCODE_MEDIA_NEXT); return "ok";
+                case "anterior": teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS); return "ok";
+                case "volumen": {
+                    int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    int actual = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+                    int nuevo;
+                    if ("subir".equals(consulta)) nuevo = Math.min(max, actual + Math.max(1, max / 6));
+                    else if ("bajar".equals(consulta)) nuevo = Math.max(0, actual - Math.max(1, max / 6));
+                    else {
+                        int pct = 50;
+                        try { pct = Integer.parseInt(consulta.replaceAll("\\D", "")); } catch (Exception ignored) { }
+                        nuevo = Math.round(max * Math.max(0, Math.min(100, pct)) / 100f);
+                    }
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, nuevo, AudioManager.FLAG_SHOW_UI);
+                    return String.valueOf(Math.round(100f * nuevo / max));
+                }
+                case "hay_spotify":
+                    return instalada(SPOTIFY) ? "si" : "no";
+                default:
+                    return "accion desconocida";
+            }
+        }
+
+        @JavascriptInterface
+        public void abrirEnNavegador(String url) {
+            if (url == null || !url.startsWith(URL)) return; // solo descargas de Troco (actualizaciones)
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) {
+            }
         }
 
         @JavascriptInterface

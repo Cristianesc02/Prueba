@@ -33,6 +33,8 @@ export class Cara {
     this.nivelMic = () => 0; // amplitud de tu voz (0..1)
     this.parpadeo = 1;
     this.mirada = { x: 0, y: 0 };
+    this.siguiendo = null; // {x,y} a donde miran los ojos durante un juego o una tarjeta
+    this.leyendo = false; // mientras busca (Gmail, notas, internet) los ojos "leen" de lado a lado
     this.ajuste = null; // lo que cambia una rutina de juego (sobre la expresión base)
     this.guino = [1, 1]; // apertura por ojo (para guiños / espiar con un ojo)
     this.g = [1, 1];
@@ -210,10 +212,152 @@ export class Cara {
     }
   }
 
+  // ---------- Qué está haciendo (ícono sobre la cabeza + ojos que leen) ----------
+  haciendo(nombre) {
+    this.svg.querySelector('.icono-trabajo')?.remove();
+    this.svg.classList.remove('con-icono');
+    if (nombre == null) {
+      this.leyendo = false;
+      return;
+    }
+    const ICONO = {
+      gmail: '✉️', calendario: '📅', crear_evento: '📅', clima: '⛅', festivos: '🎉', buscar_info: '🔍', buscar_notas: '🔍', mostrar_notas: '📝',
+      guardar_nota: '📝', recordar_dato: '🧠', recordatorio: '⏰', temporizador: '⏱', modo_enfoque: '🍅', musica: '🎵', enviar_telegram: '📨',
+      notion: '📓', respaldo_drive: '☁️', tasa_cambio: '💱', agregar_tarea: '✅', completar_tarea: '✅', ver_tareas: '✅', buenos_dias: '☀️',
+      cierre_del_dia: '🌙', informe_tiempo: '📊', empezar_trabajo: '⏱', terminar_trabajo: '⏱',
+    };
+    this.leyendo = /gmail|calendario|buscar|festivos|clima|notas|tareas|informe|tasa|buenos|cierre/.test(nombre);
+    const ic = ICONO[nombre];
+    if (!ic) return;
+    const t = document.createElementNS(NS, 'text');
+    t.setAttribute('x', 200);
+    t.setAttribute('y', 44);
+    t.setAttribute('class', 'icono-trabajo');
+    t.textContent = ic;
+    this.svg.appendChild(t);
+    this.svg.classList.add('con-icono');
+  }
+
+  // Mira hacia un punto de la pantalla (p. ej. la tarjeta que acaba de salir) por un momento.
+  mirarHacia(x, y, ms = 1500) {
+    if (this.base === 'durmiendo') return;
+    this.siguiendo = { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) };
+    clearTimeout(this._mira);
+    this._mira = setTimeout(() => (this.siguiendo = null), ms);
+  }
+
+  // ---------- Juegos cuando está aburrido: pelota, perseguir una lucecita, torre de bloques ----------
+  async #escena(nombre) {
+    const id = ++this.rutinaId;
+    const base = this.base;
+    const vigente = () => id === this.rutinaId && this.base === base && !document.hidden;
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'escena');
+    this.svg.appendChild(g);
+    const el = (tag, attrs) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      g.appendChild(e);
+      return e;
+    };
+    const animar = (ms, paso) =>
+      new Promise((listo) => {
+        const t0 = performance.now();
+        const f = (t) => {
+          if (!vigente()) return listo(false);
+          const p = Math.min(1, (t - t0) / ms);
+          paso(p, t - t0);
+          if (p < 1) requestAnimationFrame(f);
+          else listo(true);
+        };
+        requestAnimationFrame(f);
+      });
+    const despierto = { ...EXPRESIONES.escuchando, open: 1.05, smile: 0.25, mw: 46, mc: 12 };
+    this.ajuste = despierto;
+    const mirar = (x, y) => (this.siguiendo = { x: (x - 200) / 180, y: (y - 140) / 140 });
+    try {
+      if (nombre === 'pelota') {
+        const bola = el('circle', { r: 11, class: 'pelota' });
+        let ok = await animar(3800, (p, ms) => {
+          const x = -20 + p * 440;
+          const y = 288 - Math.abs(Math.sin(ms / 260)) * 70;
+          bola.setAttribute('cx', x);
+          bola.setAttribute('cy', y);
+          mirar(x, y);
+        });
+        if (ok) {
+          this.reaccionar('risa');
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      } else if (nombre === 'perseguir') {
+        const luz = el('circle', { r: 5, class: 'lucecita' });
+        let x = 60;
+        let y = 60;
+        let ok = await animar(4200, (p, ms) => {
+          x = 200 + 160 * Math.sin(ms / 520) * (1 - p * 0.9);
+          y = 70 + 45 * Math.sin(ms / 330) + p * 150;
+          luz.setAttribute('cx', x);
+          luz.setAttribute('cy', y);
+          mirar(x, y);
+          this.ajuste = { ...despierto, mo: p > 0.85 ? 26 : 0, mw: p > 0.85 ? 30 : 46 }; // abre la boca para atraparla
+        });
+        if (ok) {
+          luz.remove();
+          this.siguiendo = null;
+          this.ajuste = null;
+          this.reaccionar('celebrar');
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      } else if (nombre === 'torre') {
+        const colores = ['#ff5a5a', '#ffd25a', '#5ab0ff', '#6be675', '#c77dff'];
+        const bloques = [];
+        for (let i = 0; i < colores.length && vigente(); i++) {
+          const destino = 286 - i * 18;
+          const b = el('rect', { x: 330, y: -20, width: 36, height: 16, rx: 3, fill: colores[i], class: 'bloque-lego' });
+          bloques.push(b);
+          await animar(550, (p) => {
+            const rebote = p > 0.85 ? Math.sin((p - 0.85) * 40) * 3 : 0;
+            const y = -20 + (destino - -20) * Math.min(1, p / 0.85) - rebote;
+            b.setAttribute('y', y);
+            mirar(348, y);
+          });
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        if (vigente()) {
+          this.ajuste = { ...despierto, smile: 0.4, mc: 18 };
+          this.simbolo('✦', 350, 170);
+          await new Promise((r) => setTimeout(r, 700));
+          // Se tambalea y se cae.
+          await animar(900, (p) => g.setAttribute('transform', `rotate(${Math.sin(p * 18) * 6 * p} 348 290)`));
+          await animar(700, (p) => bloques.forEach((b, i) => b.setAttribute('transform', `translate(${(i - 2) * 30 * p} ${p * p * 120}) rotate(${(i - 2) * 40 * p} 348 ${286 - i * 18})`)));
+          this.ajuste = null;
+          this.reaccionar('sorprendido');
+          await new Promise((r) => setTimeout(r, 900));
+          this.reaccionar('risa');
+          await new Promise((r) => setTimeout(r, 1300));
+        }
+      }
+    } finally {
+      g.remove();
+      if (id === this.rutinaId) {
+        this.siguiendo = null;
+        this.ajuste = null;
+      }
+    }
+  }
+
+  jugarEscena(nombre) {
+    return this.#escena(nombre);
+  }
+
   #programarJuegos() {
     const sig = () =>
       setTimeout(() => {
-        if (!this.temporal && !document.hidden) {
+        const juegos = ['pelota', 'perseguir', 'torre'];
+        if (!this.temporal && !document.hidden && (this.base === 'durmiendo' || this.base === 'escuchando') && Math.random() < 0.3) {
+          // Aburrido: se pone a jugar.
+          this.#escena(juegos[Math.floor(Math.random() * juegos.length)]);
+        } else if (!this.temporal && !document.hidden) {
           if (this.base === 'durmiendo') {
             const nombres = Object.keys(Cara.RUTINAS);
             this.#jugar(Cara.RUTINAS[nombres[Math.floor(Math.random() * nombres.length)]]);
@@ -289,8 +433,16 @@ export class Cara {
     }
     if (this.base === 'escuchando') obj.open += this.nivelMic() * 0.25;
     if (this.base === 'durmiendo') obj.open += Math.sin(t / 900) * 0.02;
-    obj.lookX += this.mirada.x;
-    obj.lookY += this.mirada.y;
+    if (this.siguiendo) {
+      obj.lookX = this.siguiendo.x;
+      obj.lookY = this.siguiendo.y;
+    } else if (this.leyendo && this.base === 'pensando') {
+      obj.lookX = Math.sin(t / 260) * 0.8;
+      obj.lookY = 0.35;
+    } else {
+      obj.lookX += this.mirada.x;
+      obj.lookY += this.mirada.y;
+    }
 
     const k = this.base === 'hablando' ? 0.45 : 0.16;
     for (const key in obj) this.p[key] = lerp(this.p[key], obj[key], key === 'mo' ? k : 0.16);
