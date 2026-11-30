@@ -8,6 +8,7 @@ import * as w from './widgets.js';
 import { Oido } from './oido.js';
 import { esApp, alarmas } from './nativo.js';
 import * as agenda from './agenda.js';
+import * as ambiente from './ambiente.js';
 import { telegram, notion, google } from './integraciones.js';
 import { MODELOS_CLAUDE, probarClaude } from './claude.js';
 
@@ -31,6 +32,8 @@ const clave = () => localStorage.getItem(KEY_CLAVE) || '';
 // ---------- Cara ----------
 const cara = new Cara($('#cara'));
 window.trocoCara = cara;
+ambiente.elegir(ajustes.ambiente);
+if (new Date().getMonth() === 11) cara.accesorio('navidad'); // diciembre: gorro de Navidad 🎄
 cara.setColor(ajustes.colorOjos);
 cara.setEstado('durmiendo');
 document.title = ajustes.nombre;
@@ -112,6 +115,11 @@ async function atajo(texto) {
     const min = num(/(\d+) minutos?/, 25);
     app.iniciarEnfoque(Math.min(180, min), 5, 4);
     return listo(`Listo, pomodoro de ${min} minutos. ¿En qué vas a trabajar?`, 'modo_enfoque');
+  }
+  const borrar = t.match(/^(borra|borrame|elimina|eliminame|quita|quitame)( la)? nota( de| del| que dice| sobre| con)? (.+)$/);
+  if (borrar) {
+    const r = app.borrarNota(borrar[4]);
+    return listo(r.ok ? `Listo, borré: ${r.borrada}.` : 'No encontré esa nota.', 'borrar_nota');
   }
   if (/(muestra|muestrame|ensename|ver|veo|cuales son|lee|leeme|que|mis) .*notas/.test(t) && !/(anota|guarda|agrega)/.test(t)) return app.mostrarNotas('notas'), listo('Aquí están tus notas.', 'mostrar_notas');
   if (/(muestra|muestrame|ver|cuales son|que|mis) .*(tareas|pendientes)/.test(t) && !/(agrega|anota)/.test(t)) {
@@ -405,9 +413,35 @@ const app = {
       const ids = new Set(memoria.buscar(consulta).map((x) => x.id));
       items = items.filter((x) => ids.has(x.id));
     }
-    const lista = items.map((x) => ({ texto: x.texto, fecha: new Date(x.fecha).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) }));
-    w.panel(tipo === 'datos' ? `Lo que sé de ti (${lista.length})` : `Tus notas (${lista.length})`, lista, tipo === 'datos' ? 'Todavía no sé nada de ti.' : 'No tienes notas todavía.');
-    return { ok: true, en_pantalla: lista.length, items: lista.slice(0, 15).map((x) => x.texto) };
+    const lista = items.map((x) => ({ id: x.id, texto: x.texto, fecha: new Date(x.fecha).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) }));
+    // Post-its con ✕ para borrar tocando.
+    w.panelHTML(
+      tipo === 'datos' ? `Lo que sé de ti (${lista.length})` : `Tus notas (${lista.length})`,
+      lista.length
+        ? `<div class="p-grilla">${lista
+            .map((x, i) => `<div class="postit" style="--i:${i};--rot:${((i * 37) % 7) - 3}deg"><button class="borrar-postit" data-borrar-nota="${x.id}" aria-label="Borrar">✕</button><p>${w.esc(x.texto)}</p><small>${w.esc(x.fecha)}</small></div>`)
+            .join('')}</div>`
+        : `<p class="p-vacio">${tipo === 'datos' ? 'Todavía no sé nada de ti.' : 'No tienes notas todavía.'}</p>`,
+      (e) => {
+        const id = e.target.dataset?.borrarNota;
+        if (!id) return;
+        const nota = e.target.closest('.postit');
+        nota.classList.add('se-va');
+        memoria.olvidar(id);
+        refrescarInsignias();
+        cara.reaccionar('asentir');
+        setTimeout(() => app.mostrarNotas(tipo, consulta), 450);
+      },
+    );
+    return { ok: true, en_pantalla: lista.length, items: lista.slice(0, 15).map((x) => x.texto), nota: 'Cada post-it tiene una ✕ para borrarlo tocando.' };
+  },
+  borrarNota(q, tipo = 'notas') {
+    const r = memoria.borrarNota(q, tipo);
+    if (r.ok) {
+      w.tarjetaVuela('borrado', r.borrada);
+      refrescarInsignias();
+    }
+    return r;
   },
   mostrarHora() {
     w.mostrarReloj();
@@ -719,6 +753,7 @@ function prepararOido() {
     },
     // Muestra lo que va oyendo: así se sabe si el micrófono funciona y cómo escribe "Troco".
     alEscuchar: (texto, final, error) => {
+      if (texto) cara.atento();
       const el = $('#pista');
       el.classList.add('oyendo');
       el.textContent = error ? `👂 ${error}` : `👂 «${texto.slice(-70)}»`;
@@ -799,6 +834,7 @@ async function despertar(textoInicial = '', porVoz = false) {
       on: {
         estado: (e) => sesion === s && cara.setEstado(e),
         tuTexto: (t) => {
+          cara.atento();
           subtitulo('tu', t);
           anotar('Cristian', t);
         },
@@ -891,6 +927,53 @@ async function dormir() {
   }
 }
 
+// El fondo llueve si llueve en tu ciudad (se revisa cada 30 min).
+async function revisarClimaFondo() {
+  if (!ajustes.ciudad) return;
+  try {
+    const c = await app.clima(ajustes.ciudad, true);
+    const llueve = c.ok && ((c.codigo >= 51 && c.codigo <= 67) || (c.codigo >= 80 && c.codigo <= 99));
+    ambiente.clima(llueve);
+  } catch {}
+}
+setTimeout(revisarClimaFondo, 4000);
+setInterval(revisarClimaFondo, 30 * 60000);
+
+// Tu dedo: si lo arrastras, Troco lo sigue con los ojos; si lo dejas presionado, cosquillas.
+{
+  const esc = $('#escena');
+  let presionado = null;
+  let cosquillas = false;
+  const mirar = (e) => {
+    const r = $('#cara').getBoundingClientRect();
+    cara.mirarHacia((e.clientX - (r.left + r.width / 2)) / (r.width / 2), (e.clientY - (r.top + r.height * 0.45)) / (r.height / 2), 1200);
+  };
+  esc.addEventListener('pointerdown', (e) => {
+    cara.atento();
+    cosquillas = false;
+    presionado = setTimeout(() => {
+      cosquillas = true;
+      cara.reaccionar('risa');
+      w.blip();
+    }, 700);
+  });
+  esc.addEventListener('pointermove', (e) => {
+    if (e.buttons || e.pointerType === 'mouse') mirar(e);
+    if (e.buttons && presionado) {
+      clearTimeout(presionado);
+      presionado = null;
+    }
+  });
+  const soltar = () => {
+    clearTimeout(presionado);
+    presionado = null;
+  };
+  esc.addEventListener('pointerup', soltar);
+  esc.addEventListener('pointercancel', soltar);
+  // Si fueron cosquillas, el toque no despierta/duerme.
+  esc.addEventListener('click', (e) => cosquillas && (e.stopImmediatePropagation(), (cosquillas = false)), true);
+}
+
 // Tocar la cara: despierta / lo calla si está hablando / lo duerme si está escuchando.
 $('#escena').addEventListener('click', () => {
   if (!sesion) return despertar();
@@ -930,6 +1013,7 @@ function abrirAjustes() {
   $('#mostrarSubtitulos').checked = ajustes.mostrarSubtitulos;
   $('#escuchaSiempre').checked = ajustes.escuchaSiempre;
   pintarMusica();
+  $('#ambienteSel').innerHTML = Object.entries(ambiente.AMBIENTES).map(([k, v]) => `<option value="${k}" ${k === (ajustes.ambiente || 'auto') ? 'selected' : ''}>${v}</option>`).join('');
   $('#motor').value = ajustes.motor;
   $('#claveClaude').value = localStorage.getItem('troco.clave.claude') || '';
   $('#modeloClaude').innerHTML = MODELOS_CLAUDE.map((m) => `<option value="${m.id}" ${m.id === ajustes.modeloClaude ? 'selected' : ''}>${m.nombre}</option>`).join('');
@@ -1041,6 +1125,7 @@ $('#form').addEventListener('submit', (e) => {
     personalidad: $('#personalidad').value.trim() || DEFAULTS.personalidad,
     voz: $('#voz').value,
     motor: $('#motor').value,
+    ambiente: $('#ambienteSel').value,
     modeloClaude: $('#modeloClaude').value,
     respaldoDiario: $('#respaldoDiario').checked,
     pedidosTelegram: $('#pedidosTelegram').checked,
@@ -1058,6 +1143,7 @@ $('#form').addEventListener('submit', (e) => {
   };
   localStorage.setItem(KEY_AJUSTES, JSON.stringify(ajustes));
   cara.setColor(ajustes.colorOjos);
+  ambiente.elegir(ajustes.ambiente);
   document.title = ajustes.nombre;
   toast('Guardado ✔');
   prepararOido();

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <canvas id="ambiente" aria-hidden="true"></canvas>
   <main id="escena" aria-label="Cara de Troco. Tócala para hablar.">
     <div id="mic" title="Micrófono abierto" hidden>● escuchando</div>
     <div id="oreja" title="Esperando que digas su nombre" hidden>👂 esperando su nombre</div>
@@ -146,6 +147,7 @@
         </div>
         <label class="solo-gemini" hidden>Voz <select id="voz"></select></label>
         <label>Personalidad <textarea id="personalidad" rows="5"></textarea></label>
+        <label>Fondo <select id="ambienteSel"></select></label>
         <label class="fila">Color de los ojos <input id="colorOjos" type="color"></label>
         <label>Tu ciudad (para el clima) <input id="ciudad" placeholder="Ej: Medellín"></label>
         <label class="fila">Se duerme tras (segundos sin hablar) <input id="segundosParaDormir" type="number" min="10" max="600"></label>

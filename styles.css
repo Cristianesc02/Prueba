@@ -249,3 +249,16 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 #cara .audifonos path { fill: none; stroke: var(--ojo); stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 0 8px var(--ojo)); }
 #cara .audifonos rect { fill: var(--ojo); filter: drop-shadow(0 0 8px var(--ojo)); }
 #cara .audifonos { animation: fundido .4s; }
+
+.postit { position: relative; }
+.borrar-postit { position: absolute; top: 4px; right: 4px; min-height: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: #0002; color: #2b2410; font-size: 15px; }
+.postit.se-va { animation: se-va .45s ease-in forwards; }
+@keyframes se-va { to { transform: scale(.2) rotate(25deg); opacity: 0; } }
+
+/* Respira suave (todo el tiempo, muy sutil) */
+#cara .brillo { animation: respira 5.5s ease-in-out infinite; }
+@keyframes respira { 50% { transform: scale(1.012, 1.02); } }
+#cara .accesorio { filter: drop-shadow(0 4px 8px #0008); animation: fundido .6s; }
+
+#ambiente { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; }
+#escena { z-index: 1; }

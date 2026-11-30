@@ -35,6 +35,7 @@ export class Cara {
     this.mirada = { x: 0, y: 0 };
     this.siguiendo = null; // {x,y} a donde miran los ojos durante un juego o una tarjeta
     this.leyendo = false; // mientras busca (Gmail, notas, internet) los ojos "leen" de lado a lado
+    this.ultimaAtencion = Date.now(); // última vez que alguien habló o lo tocó
     this.ajuste = null; // lo que cambia una rutina de juego (sobre la expresión base)
     this.guino = [1, 1]; // apertura por ojo (para guiños / espiar con un ojo)
     this.g = [1, 1];
@@ -48,6 +49,31 @@ export class Cara {
 
   setColor(c) {
     this.svg.style.setProperty('--ojo', c);
+  }
+
+  // Alguien le está hablando o lo tocó: deja de jugar y pone atención.
+  atento() {
+    this.ultimaAtencion = Date.now();
+    if (this.ajuste || this.siguiendo) this.#cortarRutina();
+    this.svg.querySelector('.escena')?.remove();
+    this.siguiendo = null;
+  }
+
+  // Accesorios: gorro de Navidad, gorro de fiesta (o ninguno).
+  accesorio(nombre) {
+    this.svg.querySelector('.accesorio')?.remove();
+    // Con gorro, las "z z z" se corren para que no se tapen.
+    this.zzz.setAttribute('x', nombre ? 318 : 300);
+    this.zzz.setAttribute('y', nombre ? 108 : 70);
+    if (!nombre) return;
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'accesorio ' + nombre);
+    if (nombre === 'navidad')
+      // Gorrito ladeado sobre el ojo derecho (pequeño, no tapa los ojos).
+      g.innerHTML = '<g transform="translate(232 6) rotate(14) scale(.62)"><path d="M10 70 Q70 -40 140 40 L120 72 Z" fill="#e23b3b"/><rect x="-2" y="62" width="150" height="22" rx="11" fill="#fff"/><circle cx="144" cy="38" r="13" fill="#fff"/></g>';
+    else if (nombre === 'fiesta')
+      g.innerHTML = '<path d="M180 66 L205 -6 L230 66 Z" fill="#c77dff"/><circle cx="205" cy="-6" r="9" fill="#ffd25a"/><path d="M188 50 L222 50 M194 32 L216 32" stroke="#ffd25a" stroke-width="5"/>';
+    this.svg.insertBefore(g, this.svg.firstChild.nextSibling);
   }
 
   setEstado(nombre) {
@@ -391,14 +417,18 @@ export class Cara {
           if (this.base === 'durmiendo') {
             const nombres = Object.keys(Cara.RUTINAS);
             this.#jugar(Cara.RUTINAS[nombres[Math.floor(Math.random() * nombres.length)]]);
-          } else if (this.base === 'escuchando' && Math.random() < 0.2) {
-            // Conversando: solo gestos suaves y de vez en cuando.
-            const suaves = ['mirar', 'parpadeoDoble'];
-            this.#jugar(Cara.DESPIERTO[suaves[Math.floor(Math.random() * suaves.length)]], true);
+          } else if (this.base === 'escuchando') {
+            // Esperando después de responder: si nadie habla, se entretiene (y juega si pasa más rato).
+            const quieto = Date.now() - this.ultimaAtencion;
+            if (quieto > 15000 && Math.random() < 0.5) this.#escena(juegos[Math.floor(Math.random() * juegos.length)]);
+            else if (quieto > 6000) {
+              const nombres = Object.keys(Cara.DESPIERTO);
+              this.#jugar(Cara.DESPIERTO[nombres[Math.floor(Math.random() * nombres.length)]], true);
+            }
           }
         }
         sig();
-      }, 12000 + Math.random() * 13000);
+      }, this.base === 'escuchando' ? 4000 + Math.random() * 4000 : 12000 + Math.random() * 13000);
     sig();
   }
 

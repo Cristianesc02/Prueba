@@ -29,6 +29,7 @@ export const DEFAULTS = {
     guardar_nota: 'on',
     buscar_notas: 'on',
     olvidar: 'on',
+    borrar_nota: 'on',
     temporizador: 'on',
     cancelar_temporizador: 'on',
     ver_temporizadores: 'on',

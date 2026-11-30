@@ -18,6 +18,10 @@ export const DECLARACIONES = {
     description: 'Busca en las notas y datos guardados. Úsalo cuando pregunte por algo que te dijo antes y no esté en tu contexto.',
     parameters: { type: 'OBJECT', properties: { consulta: S('Palabras clave a buscar.') }, required: ['consulta'] },
   },
+  borrar_nota: {
+    description: 'Borra una nota (o algo que sabes de Cristian, con tipo="datos") buscándola por sus palabras: "borra la nota del pan", "elimina lo de la tinta". Usa palabras clave de la nota.',
+    parameters: { type: 'OBJECT', properties: { nota: S('Palabras de la nota a borrar.'), tipo: S('notas o datos', { enum: ['notas', 'datos'] }) }, required: ['nota'] },
+  },
   olvidar: {
     description: 'Borra un dato, nota o resumen por su id (el que aparece entre corchetes). Confirma con Cristian antes si no fue explícito.',
     parameters: { type: 'OBJECT', properties: { id: S('El id, por ejemplo n1abc23.') }, required: ['id'] },
@@ -211,7 +215,7 @@ const GRUPOS = [
   [/recuerd|alarma|avis|despiert|pastilla|medicina|cita/, ['recordatorio', 'ver_temporizadores', 'cancelar_temporizador']],
   [/timer|temporizador|cuenta|minuto|segundo|cancel|cuanto falta|quita/, ['temporizador', 'cancelar_temporizador', 'ver_temporizadores']],
   [/pomodoro|enfoque|concentr|foco|estudiar/, ['modo_enfoque', 'empezar_trabajo', 'pausas_activas']],
-  [/nota|anot|apunt|guard|olvid|borr/, ['guardar_nota', 'buscar_notas', 'mostrar_notas', 'olvidar']],
+  [/nota|anot|apunt|guard|olvid|borr|elimin/, ['guardar_nota', 'buscar_notas', 'mostrar_notas', 'borrar_nota', 'olvidar']],
   [/tarea|pendiente|hecho|hice|termin|lista|sigo|siguiente cosa/, ['agregar_tarea', 'completar_tarea', 'ver_tareas']],
   [/sabes de mi|recuerda que|me gusta|me llamo|mi (mama|papa|novia|esposa|hijo|hija|hermano|hermana|jefe)/, ['recordar_dato', 'mostrar_notas', 'olvidar']],
   [/empiezo|empece|trabaj|proyecto|horas|cuanto tiempo/, ['empezar_trabajo', 'terminar_trabajo', 'informe_tiempo']],
@@ -250,6 +254,7 @@ export function crearAcciones(permisos, app) {
     guardar_nota: ({ texto, etiqueta }) => memoria.guardarNota(texto, etiqueta),
     buscar_notas: ({ consulta }) => ({ resultados: memoria.buscar(consulta) }),
     olvidar: ({ id }) => memoria.olvidar(id),
+    borrar_nota: ({ nota, tipo }) => app.borrarNota(nota, tipo),
     temporizador: ({ minutos = 0, segundos = 0, etiqueta = '' }) => {
       const ms = (Number(minutos) || 0) * 60000 + (Number(segundos) || 0) * 1000;
       if (ms < 1000 || ms > 24 * 3600000) return { ok: false, error: 'Duración no válida.' };

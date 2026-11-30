@@ -166,6 +166,17 @@ export const memoria = {
     return n;
   },
 
+  // Borra una nota (o dato) buscándola por palabras: "borra la nota del pan".
+  borrarNota(q, tipo = 'notas') {
+    const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const lista = tipo === 'datos' ? mem.datos : mem.notas;
+    const palabras = norm(q).split(/\W+/).filter((w) => w.length > 2);
+    const puntaje = (x) => palabras.filter((w) => norm(x.texto).includes(w)).length;
+    const mejor = lista.find((x) => x.id === q) || lista.map((x) => ({ x, p: puntaje(x) })).filter((r) => r.p > 0).sort((a, b) => b.p - a.p)[0]?.x;
+    if (!mejor) return { ok: false, error: 'No encontré esa nota.' };
+    memoria.olvidar(mejor.id);
+    return { ok: true, borrada: mejor.texto };
+  },
   olvidar(id) {
     const antes = mem.datos.length + mem.notas.length + mem.resumenes.length + mem.tareas.length;
     mem.datos = mem.datos.filter((x) => x.id !== id);
