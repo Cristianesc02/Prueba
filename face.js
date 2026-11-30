@@ -14,6 +14,11 @@ export const EXPRESIONES = {
   triste: { open: 0.85, sad: 0.6, angry: 0, smile: 0, lookX: 0, lookY: 0.4, mw: 50, mo: 0, mc: -16 },
   enfocado: { open: 0.5, sad: 0, angry: 0.35, smile: 0, lookX: 0, lookY: 0.1, mw: 36, mo: 0, mc: 0 },
   durmiendo: { open: 0.05, sad: 0, angry: 0, smile: 0, lookX: 0, lookY: 0.3, mw: 26, mo: 0, mc: 3 },
+  bravo: { open: 0.85, sad: 0, angry: 0.75, smile: 0, lookX: 0, lookY: 0.1, mw: 40, mo: 0, mc: -8 },
+  enamorado: { open: 0.9, sad: 0, angry: 0, smile: 0.45, lookX: 0, lookY: -0.1, mw: 56, mo: 6, mc: 16 },
+  risa: { open: 0.9, sad: 0, angry: 0, smile: 0.55, lookX: 0, lookY: 0, mw: 84, mo: 26, mc: 22 },
+  cansado: { open: 0.4, sad: 0.35, angry: 0, smile: 0, lookX: 0, lookY: 0.3, mw: 34, mo: 0, mc: -3 },
+  confundido: { open: 1, sad: 0.25, angry: 0.15, smile: 0, lookX: 0.3, lookY: -0.2, mw: 30, mo: 0, mc: -4 },
 };
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -90,11 +95,12 @@ export class Cara {
   }
 
   // Cada paso: { a: ajustes de cara, g: [ojoIzq, ojoDer], c: clase CSS, s: [símbolo, x, y], ms }
-  async #jugar(pasos) {
+  async #jugar(pasos, despierto = false) {
     const id = ++this.rutinaId;
+    const base = this.base;
     for (const p of pasos) {
-      if (id !== this.rutinaId || this.base !== 'durmiendo') return;
-      this.ajuste = p.a ? { ...EXPRESIONES.durmiendo, ...p.a } : null;
+      if (id !== this.rutinaId || (despierto ? this.base !== base : this.base !== 'durmiendo')) return;
+      this.ajuste = p.a ? { ...EXPRESIONES[despierto ? base : 'durmiendo'], ...p.a } : null;
       this.guino = p.g || [1, 1];
       if (p.c) this.#clase(p.c, p.ms + 200);
       if (p.s) this.simbolo(...p.s);
@@ -149,15 +155,75 @@ export class Cara {
     ],
   };
 
+  // Gestos estando despierto (escuchando): mira alrededor, tararea, guiña, ladea la cabeza.
+  static DESPIERTO = {
+    mirar: [
+      { a: { lookX: -0.9, lookY: -0.2 }, ms: 700 },
+      { a: { lookX: 0.9, lookY: -0.2 }, ms: 800 },
+      { a: { lookX: 0, lookY: 0 }, ms: 300 },
+    ],
+    tararear: [
+      { a: { open: 0.6, smile: 0.3, mw: 20, mo: 6, mc: 4 }, s: ['♪', 230, 220], ms: 700 },
+      { a: { open: 0.6, smile: 0.3, mw: 20, mo: 8, mc: 4 }, s: ['♫', 240, 205], ms: 800 },
+    ],
+    guino: [{ a: { smile: 0.2, mc: 14, mw: 50 }, g: [1, 0.06], ms: 450 }],
+    ladear: [{ a: { lookX: 0.4 }, c: 'ladea', ms: 1200 }],
+    parpadeoDoble: [
+      { g: [0.06, 0.06], ms: 110 },
+      { g: [1, 1], ms: 150 },
+      { g: [0.06, 0.06], ms: 110 },
+    ],
+  };
+
+  // Reacciones que se pueden pedir (desde las acciones o "pon cara de...").
+  reaccionar(nombre) {
+    const n = String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const simb = (lista, ms = 260) => lista.forEach(([t, x, y], i) => setTimeout(() => this.simbolo(t, x, y), i * ms));
+    switch (n) {
+      case 'guino':
+        return this.#jugar(Cara.DESPIERTO.guino, true), true;
+      case 'asentir':
+        return this.#clase('asiente', 900), true;
+      case 'negar':
+        return this.#clase('niega', 900), true;
+      case 'celebrar':
+        this.expresar('feliz', 2200);
+        this.#clase('salta', 700);
+        simb([['✦', 90, 70], ['★', 310, 60], ['✦', 200, 30], ['★', 60, 150], ['✦', 340, 150]], 120);
+        return true;
+      case 'risa':
+        this.expresar('risa', 2000);
+        this.#clase('rie', 1400);
+        simb([['ja', 300, 80], ['ja', 330, 110]], 350);
+        return true;
+      case 'enamorado':
+        this.expresar('enamorado', 2600);
+        simb([['♥', 110, 70], ['♥', 290, 70], ['♥', 200, 40]], 300);
+        return true;
+      case 'confundido':
+        this.expresar('confundido', 2200);
+        this.#clase('ladea', 1400);
+        simb([['?', 320, 70]]);
+        return true;
+      default:
+        return this.expresar(n, 2600);
+    }
+  }
+
   #programarJuegos() {
     const sig = () =>
       setTimeout(() => {
-        if (this.base === 'durmiendo' && !this.temporal && !document.hidden) {
-          const nombres = Object.keys(Cara.RUTINAS);
-          this.#jugar(Cara.RUTINAS[nombres[Math.floor(Math.random() * nombres.length)]]);
+        if (!this.temporal && !document.hidden) {
+          if (this.base === 'durmiendo') {
+            const nombres = Object.keys(Cara.RUTINAS);
+            this.#jugar(Cara.RUTINAS[nombres[Math.floor(Math.random() * nombres.length)]]);
+          } else if (this.base === 'escuchando' && Math.random() < 0.6) {
+            const nombres = Object.keys(Cara.DESPIERTO);
+            this.#jugar(Cara.DESPIERTO[nombres[Math.floor(Math.random() * nombres.length)]], true);
+          }
         }
         sig();
-      }, 6000 + Math.random() * 10000);
+      }, 6000 + Math.random() * 9000);
     sig();
   }
 

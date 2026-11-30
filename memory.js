@@ -1,8 +1,9 @@
 // Memoria de Troco. Vive solo en la tablet (almacenamiento del navegador).
-// Tres capas: datos sobre ti, notas, y resúmenes de conversaciones pasadas.
+// Datos sobre ti, notas, resúmenes de conversaciones, tareas, tiempo por proyecto y estadísticas.
 const KEY = 'troco.memoria.v1';
 
-const vacia = () => ({ datos: [], notas: [], resumenes: [] });
+const vacia = () => ({ datos: [], notas: [], resumenes: [], tareas: [], tiempos: [], pomodoros: {} });
+const hoyClave = (t = Date.now()) => new Date(t).toLocaleDateString('sv'); // AAAA-MM-DD
 
 function cargar() {
   try {
@@ -75,13 +76,86 @@ export const memoria = {
       .map(({ x }) => ({ id: x.id, texto: x.texto, fecha: new Date(x.fecha).toLocaleDateString('es-CO') }));
   },
 
+  // ---------- Tareas ----------
+  agregarTarea(texto, prioridad = 'media', para = '') {
+    const motivo = esSensible(texto);
+    if (motivo) return { ok: false, error: `No guardo ${motivo}.` };
+    const t = { id: nuevoId('t'), texto: String(texto).trim(), prioridad: ['alta', 'media', 'baja'].includes(prioridad) ? prioridad : 'media', para, hecha: false, fecha: Date.now() };
+    mem.tareas.push(t);
+    guardar();
+    return { ok: true, id: t.id };
+  },
+  buscarTarea(q) {
+    const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const pend = mem.tareas.filter((t) => !t.hecha);
+    return pend.find((t) => t.id === q) || pend.find((t) => norm(t.texto).includes(norm(String(q)))) || null;
+  },
+  completarTarea(q) {
+    const t = memoria.buscarTarea(q);
+    if (!t) return { ok: false, error: 'No encontré esa tarea pendiente.' };
+    t.hecha = true;
+    t.hechaEn = Date.now();
+    guardar();
+    return { ok: true, id: t.id, texto: t.texto };
+  },
+  tareasPendientes() {
+    const orden = { alta: 0, media: 1, baja: 2 };
+    return mem.tareas.filter((t) => !t.hecha).sort((a, b) => orden[a.prioridad] - orden[b.prioridad] || a.fecha - b.fecha);
+  },
+  tareasHechasHoy() {
+    return mem.tareas.filter((t) => t.hecha && hoyClave(t.hechaEn) === hoyClave());
+  },
+
+  // ---------- Tiempo por proyecto ----------
+  trabajoActual: () => mem.tiempos.find((x) => !x.fin) || null,
+  empezarTrabajo(proyecto) {
+    const actual = memoria.trabajoActual();
+    if (actual) actual.fin = Date.now();
+    const x = { id: nuevoId('w'), proyecto: String(proyecto || 'General').trim(), inicio: Date.now(), fin: null };
+    mem.tiempos.push(x);
+    mem.tiempos = mem.tiempos.slice(-2000);
+    guardar();
+    return { ok: true, proyecto: x.proyecto, anterior: actual?.proyecto || null };
+  },
+  terminarTrabajo() {
+    const x = memoria.trabajoActual();
+    if (!x) return { ok: false, error: 'No estabas registrando tiempo.' };
+    x.fin = Date.now();
+    guardar();
+    return { ok: true, proyecto: x.proyecto, minutos: Math.round((x.fin - x.inicio) / 60000) };
+  },
+  // Minutos por proyecto desde una fecha.
+  tiempoDesde(desde) {
+    const total = {};
+    for (const x of mem.tiempos) {
+      const ini = Math.max(x.inicio, desde);
+      const fin = x.fin || Date.now();
+      if (fin > ini) total[x.proyecto] = (total[x.proyecto] || 0) + (fin - ini) / 60000;
+    }
+    return Object.entries(total).map(([proyecto, min]) => ({ proyecto, minutos: Math.round(min) })).sort((a, b) => b.minutos - a.minutos);
+  },
+
+  // ---------- Estadísticas ----------
+  sumarPomodoro() {
+    const k = hoyClave();
+    mem.pomodoros[k] = (mem.pomodoros[k] || 0) + 1;
+    guardar();
+  },
+  pomodorosHoy: () => mem.pomodoros[hoyClave()] || 0,
+  pomodorosSemana() {
+    let n = 0;
+    for (let i = 0; i < 7; i++) n += mem.pomodoros[hoyClave(Date.now() - i * 86400000)] || 0;
+    return n;
+  },
+
   olvidar(id) {
-    const antes = mem.datos.length + mem.notas.length + mem.resumenes.length;
+    const antes = mem.datos.length + mem.notas.length + mem.resumenes.length + mem.tareas.length;
     mem.datos = mem.datos.filter((x) => x.id !== id);
     mem.notas = mem.notas.filter((x) => x.id !== id);
     mem.resumenes = mem.resumenes.filter((x) => x.id !== id);
+    mem.tareas = mem.tareas.filter((x) => x.id !== id);
     guardar();
-    return { ok: antes !== mem.datos.length + mem.notas.length + mem.resumenes.length };
+    return { ok: antes !== mem.datos.length + mem.notas.length + mem.resumenes.length + mem.tareas.length };
   },
 
   agregarResumen(texto) {
@@ -97,6 +171,10 @@ export const memoria = {
     const partes = [];
     if (mem.datos.length) partes.push('Lo que sabes de Cristian:\n' + mem.datos.map(f).join('\n'));
     if (mem.notas.length) partes.push('Notas guardadas (las más recientes):\n' + mem.notas.slice(-15).map(f).join('\n'));
+    const pend = memoria.tareasPendientes();
+    if (pend.length) partes.push('Tareas pendientes:\n' + pend.slice(0, 15).map((t) => `- [${t.id}] (${t.prioridad}) ${t.texto}${t.para ? ' · para ' + t.para : ''}`).join('\n'));
+    const w = memoria.trabajoActual();
+    if (w) partes.push(`Ahora está trabajando en: ${w.proyecto} (desde hace ${Math.round((Date.now() - w.inicio) / 60000)} min).`);
     if (mem.resumenes.length)
       partes.push('Conversaciones anteriores:\n' + mem.resumenes.slice(-5).map((r) => `- ${new Date(r.fecha).toLocaleDateString('es-CO')}: ${r.texto}`).join('\n'));
     return partes.join('\n\n');

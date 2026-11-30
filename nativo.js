@@ -102,3 +102,18 @@ if (N) {
 export const Reconocimiento = () => window.trocoReconocimiento || window.SpeechRecognition || window.webkitSpeechRecognition;
 export const sintesis = () => window.trocoSintesis || window.speechSynthesis;
 export const Frase = () => window.trocoFrase || window.SpeechSynthesisUtterance;
+
+// Alarmas del sistema (solo en la app): suenan con notificación aunque Troco esté cerrado.
+export const alarmas = {
+  disponible: () => !!N?.programarAlarma,
+  programar(id, fin, titulo, texto, repetir) {
+    try {
+      N?.programarAlarma?.(id, fin, titulo, texto || '', repetir ? JSON.stringify(repetir) : '');
+    } catch {}
+  },
+  cancelar(id) {
+    try {
+      N?.cancelarAlarma?.(id);
+    } catch {}
+  },
+};

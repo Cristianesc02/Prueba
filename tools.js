@@ -2,7 +2,6 @@
 // y su función (lo que realmente pasa). Si una acción está en 'off' en la configuración,
 // no se le declara al modelo y además ejecutar() la rechaza: el límite está aquí, no en el prompt.
 import { memoria } from './memory.js';
-import { EXPRESIONES } from './face.js';
 
 const S = (description, extra = {}) => ({ type: 'STRING', description, ...extra });
 
@@ -50,8 +49,63 @@ export const DECLARACIONES = {
     },
   },
   recordatorio: {
-    description: 'Programa un recordatorio con texto dentro de X minutos (alarma en pantalla y Troco lo dice). Solo funciona con la app abierta.',
-    parameters: { type: 'OBJECT', properties: { minutos: { type: 'NUMBER', description: 'En cuántos minutos.' }, texto: S('Qué hay que recordar.') }, required: ['minutos', 'texto'] },
+    description:
+      'Programa un recordatorio con alarma (suena aunque la app esté cerrada, en la app de Android). Usa UNA forma: ' +
+      'en_minutos ("en 20 minutos"); hora y/o fecha ("mañana a las 3 pm" → fecha AAAA-MM-DD + hora "15:00"); ' +
+      'dias + hora para repetir ("todos los lunes a las 9" → dias ["lunes"], hora "09:00"; también "todos", "entre semana", "fines de semana"); ' +
+      'cada_minutos para repetir cada X minutos.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        texto: S('Qué hay que recordar.'),
+        en_minutos: { type: 'NUMBER', description: 'Dentro de cuántos minutos.' },
+        fecha: S('Fecha AAAA-MM-DD (calcúlala con la fecha de hoy).'),
+        hora: S('Hora en formato 24 h, HH:MM.'),
+        dias: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Días para repetir: lunes, martes... o "todos", "entre semana", "fines de semana".' },
+        cada_minutos: { type: 'INTEGER', description: 'Repetir cada X minutos (5 a 1440).' },
+      },
+      required: ['texto'],
+    },
+  },
+  agregar_tarea: {
+    description: 'Agrega una tarea a la lista de pendientes ("tengo que...", "agrega a mis tareas...").',
+    parameters: { type: 'OBJECT', properties: { texto: S('La tarea.'), prioridad: S('alta, media o baja.', { enum: ['alta', 'media', 'baja'] }), para: S('Para cuándo (opcional, en palabras).') }, required: ['texto'] },
+  },
+  completar_tarea: {
+    description: 'Marca una tarea como hecha ("ya terminé...", "listo lo de...").',
+    parameters: { type: 'OBJECT', properties: { tarea: S('El id o palabras de la tarea.') }, required: ['tarea'] },
+  },
+  ver_tareas: {
+    description: 'Muestra la lista de tareas en pantalla ("qué tengo pendiente", "qué sigo").',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  empezar_trabajo: {
+    description: 'Empieza a medir el tiempo en un proyecto ("empiezo con el informe"). Si había otro, lo cierra.',
+    parameters: { type: 'OBJECT', properties: { proyecto: S('Nombre corto del proyecto.') }, required: ['proyecto'] },
+  },
+  terminar_trabajo: {
+    description: 'Deja de medir el tiempo del proyecto actual ("terminé", "paro").',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  informe_tiempo: {
+    description: 'Muestra cuánto tiempo ha trabajado por proyecto.',
+    parameters: { type: 'OBJECT', properties: { periodo: S('hoy o semana', { enum: ['hoy', 'semana'] }) } },
+  },
+  buenos_dias: {
+    description: 'Resumen para empezar el día: fecha, clima, tareas, recordatorios de hoy. Úsalo con "buenos días", "cómo está mi día", "qué tengo hoy".',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  cierre_del_dia: {
+    description: 'Cierre del día: qué hizo, cuánto trabajó, qué quedó pendiente. Úsalo con "cerré el día", "terminé por hoy", "resumen del día". Después pregúntale qué hará mañana y agrégalo como tareas.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  pausas_activas: {
+    description: 'Activa (o desactiva con minutos=0) recordatorios de pausa activa: agua, estirarse, descansar la vista.',
+    parameters: { type: 'OBJECT', properties: { minutos: { type: 'INTEGER', description: 'Cada cuántos minutos (por defecto 50). 0 para apagarlas.' } } },
+  },
+  tasa_cambio: {
+    description: 'Convierte dinero entre monedas con la tasa del día (USD, COP, EUR...).',
+    parameters: { type: 'OBJECT', properties: { cantidad: { type: 'NUMBER', description: 'Cantidad (por defecto 1).' }, de: S('Moneda origen, código ISO (USD).'), a: S('Moneda destino (COP).') }, required: ['de', 'a'] },
   },
   mostrar_notas: {
     description: 'Muestra en pantalla las notas guardadas como post-its (o lo que sabes de Cristian con tipo="datos"). Úsalo cuando pida ver, leer o repasar sus notas.',
@@ -66,8 +120,16 @@ export const DECLARACIONES = {
     parameters: { type: 'OBJECT', properties: { ciudad: S('Ciudad. Si no la dice, usa la de los ajustes.') } },
   },
   poner_cara: {
-    description: 'Cambia tu expresión por unos segundos para acompañar lo que dices.',
-    parameters: { type: 'OBJECT', properties: { expresion: S('Una expresión.', { enum: ['feliz', 'sorprendido', 'triste', 'pensando', 'enfocado'] }) }, required: ['expresion'] },
+    description: 'Cambia tu expresión o haz un gesto para acompañar lo que dices (reírte, guiñar, asentir, celebrar...). Úsalo seguido, eres expresivo.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        expresion: S('Expresión o gesto.', {
+          enum: ['feliz', 'sorprendido', 'triste', 'pensando', 'enfocado', 'bravo', 'enamorado', 'risa', 'guiño', 'asentir', 'negar', 'confundido', 'celebrar', 'cansado'],
+        }),
+      },
+      required: ['expresion'],
+    },
   },
 };
 
@@ -94,14 +156,21 @@ export function crearAcciones(permisos, app) {
       const c = Math.max(1, Math.min(12, Math.round(Number(ciclos) || 4)));
       return app.iniciarEnfoque(m, d, c);
     },
-    recordatorio: ({ minutos, texto }) => {
-      const ms = Math.max(5000, Math.min(24 * 3600000, (Number(minutos) || 1) * 60000));
-      return app.crearTimer('recordatorio', ms, String(texto));
-    },
+    recordatorio: (args) => app.crearRecordatorio(args),
+    agregar_tarea: ({ texto, prioridad, para }) => app.agregarTarea(texto, prioridad, para),
+    completar_tarea: ({ tarea }) => app.completarTarea(tarea),
+    ver_tareas: () => app.verTareas(),
+    empezar_trabajo: ({ proyecto }) => app.empezarTrabajo(proyecto),
+    terminar_trabajo: () => app.terminarTrabajo(),
+    informe_tiempo: ({ periodo }) => app.informeTiempo(periodo),
+    buenos_dias: () => app.buenosDias(),
+    cierre_del_dia: () => app.cierreDelDia(),
+    pausas_activas: ({ minutos = 50 }) => app.pausasActivas(minutos),
+    tasa_cambio: (args) => app.tasaCambio(args),
     mostrar_notas: ({ tipo = 'notas', consulta = '' }) => app.mostrarNotas(tipo, consulta),
     mostrar_hora: () => app.mostrarHora(),
     clima: ({ ciudad }) => app.clima(ciudad),
-    poner_cara: ({ expresion }) => ({ ok: EXPRESIONES[expresion] ? app.cara.expresar(expresion) : false }),
+    poner_cara: ({ expresion }) => ({ ok: app.cara.reaccionar(expresion) }),
   };
 
   return {

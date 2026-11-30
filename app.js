@@ -6,7 +6,8 @@ import { SesionLive, listarModelos, elegirModeloVoz, elegirModeloTexto, resumir,
 import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq, decirPrueba } from './gratis.js';
 import * as w from './widgets.js';
 import { Oido } from './oido.js';
-import { esApp } from './nativo.js';
+import { esApp, alarmas } from './nativo.js';
+import * as agenda from './agenda.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -70,7 +71,22 @@ function avisoDeTroco(textoParaModelo, titulo, texto = '') {
 
 function refrescarInsignias() {
   const m = memoria.todo();
-  w.insignias(m.notas.length, m.datos.length, (tipo) => app.mostrarNotas(tipo));
+  w.insignias(m.notas.length, m.datos.length, (tipo) => (tipo === 'tareas' ? app.verTareas() : app.mostrarNotas(tipo)), memoria.tareasPendientes().length);
+}
+
+// Alarma del sistema para un timer/recordatorio (solo app de Android): suena aunque Troco esté cerrado.
+function alarmaSistema(t) {
+  if (!alarmas.disponible()) return;
+  const titulo = t.tipo === 'recordatorio' ? '🔔 ' + (t.etiqueta || 'Recordatorio') : '⏰ ' + (t.etiqueta || '¡Tiempo!');
+  alarmas.programar(t.id, t.fin, titulo, t.repetir ? agenda.describir(t.repetir) : 'Troco te avisa', t.repetir || null);
+}
+
+// Lo que dice Troco también mueve la cara (risa, celebración, duda).
+function reaccionarATexto(t) {
+  if (/\b(ja){2,}|\bje(je)+|jaj/i.test(t)) cara.reaccionar('risa');
+  else if (/¡(felicitaciones|bien hecho|excelente|genial|lo lograste|vamos)/i.test(t)) cara.reaccionar('celebrar');
+  else if (/(lo siento|qué pena|lamento)/i.test(t)) cara.expresar('triste', 2000);
+  else if (/\?\s*$/.test(t) && Math.random() < 0.5) cara.reaccionar('confundido');
 }
 
 const app = {
@@ -79,19 +95,36 @@ const app = {
     const t = { id: 't' + Date.now().toString(36), tipo, etiqueta: String(etiqueta || '').slice(0, 60), inicio: Date.now(), fin: Date.now() + ms };
     timers.lista.push(t);
     guardarTimers();
+    alarmaSistema(t);
     w.pintarRelojes(timers.lista, app.cancelarTimer);
     w.tarjetaVuela(tipo, t.etiqueta || (tipo === 'timer' ? 'Temporizador' : 'Recordatorio'), `en ${minTexto(ms)}`);
     cara.expresar('feliz', 1500);
     return { ok: true, id: t.id, suena_en: minTexto(ms), nota: 'Ya se ve en pantalla.' };
   },
+  crearRecordatorio(args) {
+    const texto = String(args.texto || '').trim();
+    if (!texto) return { ok: false, error: 'Falta qué recordar.' };
+    const r = agenda.calcular(args);
+    if (r.error) return { ok: false, error: r.error };
+    const t = { id: 'a' + Date.now().toString(36), tipo: 'recordatorio', etiqueta: texto.slice(0, 80), inicio: Date.now(), fin: r.fin, repetir: r.repetir || null, cuando: agenda.cuando(r.fin) };
+    timers.lista.push(t);
+    guardarTimers();
+    alarmaSistema(t);
+    w.pintarRelojes(timers.lista, app.cancelarTimer);
+    w.tarjetaVuela('recordatorio', t.etiqueta, r.repetir ? '🔁 ' + agenda.describir(r.repetir) : t.cuando);
+    cara.reaccionar('asentir');
+    return { ok: true, id: t.id, suena: t.cuando, repite: agenda.describir(r.repetir) || 'no', con_app_cerrada: alarmas.disponible() };
+  },
   cancelarTimer(etiquetaOId) {
     const antes = timers.lista.length;
+    const previos = timers.lista.slice();
     if (!etiquetaOId) timers.lista.pop();
     else if (/^todos?$/i.test(etiquetaOId)) timers.lista = [];
     else {
       const q = String(etiquetaOId).toLowerCase();
       timers.lista = timers.lista.filter((t) => t.id !== etiquetaOId && !t.etiqueta.toLowerCase().includes(q));
     }
+    for (const t of previos) if (!timers.lista.includes(t)) alarmas.cancelar(t.id);
     guardarTimers();
     w.pintarRelojes(timers.lista, app.cancelarTimer);
     const n = antes - timers.lista.length;
@@ -101,7 +134,7 @@ const app = {
   verTimers() {
     const ahora = Date.now();
     return {
-      temporizadores: timers.lista.map((t) => ({ tipo: t.tipo, etiqueta: t.etiqueta, falta: minTexto(t.fin - ahora) })),
+      temporizadores: timers.lista.map((t) => ({ tipo: t.tipo, etiqueta: t.etiqueta, suena: agenda.cuando(t.fin), falta: minTexto(t.fin - ahora), repite: agenda.describir(t.repetir) || 'no' })),
       pomodoro: timers.enfoque ? { fase: timers.enfoque.fase, ciclo: `${timers.enfoque.ciclo} de ${timers.enfoque.ciclos}`, falta: minTexto(timers.enfoque.fin - ahora) } : null,
     };
   },
@@ -109,6 +142,7 @@ const app = {
     const ahora = Date.now();
     timers.enfoque = { fase: 'trabajo', inicio: ahora, fin: ahora + trabajo * 60000, ciclo: 1, ciclos, trabajo, descanso };
     guardarTimers();
+    alarmas.programar('pomodoro', timers.enfoque.fin, '☕ ¡A descansar!', 'Pomodoro');
     cara.expresar('enfocado', 2500);
     w.blip();
     return { ok: true, bloques: ciclos, minutos: trabajo, descanso };
@@ -116,6 +150,7 @@ const app = {
   detenerEnfoque() {
     const habia = !!timers.enfoque;
     timers.enfoque = null;
+    alarmas.cancelar('pomodoro');
     guardarTimers();
     return { ok: habia, estado: 'detenido' };
   },
@@ -134,7 +169,7 @@ const app = {
     w.mostrarReloj();
     return { ok: true, hora: new Date().toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }) };
   },
-  async clima(ciudad) {
+  async clima(ciudad, silencioso = false) {
     const c = String(ciudad || ajustes.ciudad || '').trim();
     if (!c) return { ok: false, error: 'No sé la ciudad. Pregúntale a Cristian cuál.' };
     const geo = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=${encodeURIComponent(c)}`).then((r) => r.json());
@@ -153,9 +188,146 @@ const app = {
       minima: d.daily.temperature_2m_min[0],
       lluvia: d.daily.precipitation_probability_max?.[0],
     };
-    w.mostrarClima(info);
+    if (!silencioso) w.mostrarClima(info);
     return { ok: true, ...info, nota: 'Ya se muestra en pantalla; resúmelo corto.' };
   },
+  // ---------- Tareas ----------
+  agregarTarea(texto, prioridad, para) {
+    const r = memoria.agregarTarea(texto, prioridad, para);
+    if (r.ok) {
+      w.tarjetaVuela('tarea', texto, prioridad === 'alta' ? '🔥 prioridad alta' : para || '');
+      cara.reaccionar('asentir');
+    } else w.tarjetaVuela('bloqueado', r.error);
+    refrescarInsignias();
+    return r;
+  },
+  completarTarea(q) {
+    const r = memoria.completarTarea(q);
+    if (r.ok) {
+      w.tarjetaVuela('hecha', r.texto);
+      cara.reaccionar('celebrar');
+    }
+    refrescarInsignias();
+    return { ...r, pendientes: memoria.tareasPendientes().length };
+  },
+  verTareas() {
+    const pend = memoria.tareasPendientes();
+    const hechas = memoria.tareasHechasHoy();
+    const fila = (t, i, hecha) =>
+      `<div class="tarea ${hecha ? 'hecha' : ''}" style="--i:${i}"><button class="check" data-tarea="${t.id}" aria-label="Marcar como hecha"></button><span>${w.esc(t.texto)}${t.para ? ` <small class="ayuda">· ${w.esc(t.para)}</small>` : ''}</span><span class="prio ${t.prioridad}">${t.prioridad}</span></div>`;
+    w.panelHTML(
+      `Tareas (${pend.length} pendientes)`,
+      (pend.length ? pend.map((t, i) => fila(t, i, false)).join('') : '<p class="p-vacio">No tienes tareas pendientes. 🎉</p>') +
+        (hechas.length ? `<h3 class="ayuda">Hechas hoy</h3>` + hechas.map((t, i) => fila(t, i, true)).join('') : ''),
+      (e) => {
+        const id = e.target.dataset?.tarea;
+        if (id && memoria.buscarTarea(id)) {
+          app.completarTarea(id);
+          app.verTareas();
+        }
+      },
+    );
+    return { ok: true, pendientes: pend.map((t) => `${t.texto} (${t.prioridad})`), hechas_hoy: hechas.length };
+  },
+
+  // ---------- Tiempo por proyecto ----------
+  empezarTrabajo(proyecto) {
+    const r = memoria.empezarTrabajo(proyecto);
+    w.tarjetaVuela('trabajo', r.proyecto, r.anterior ? `cerré ${r.anterior}` : '');
+    return r;
+  },
+  terminarTrabajo() {
+    const r = memoria.terminarTrabajo();
+    if (r.ok) w.tarjetaVuela('hecha', `${r.proyecto}: ${minTexto(r.minutos * 60000)}`);
+    return r;
+  },
+  informeTiempo(periodo = 'hoy') {
+    const desde = new Date();
+    desde.setHours(0, 0, 0, 0);
+    if (periodo === 'semana') desde.setDate(desde.getDate() - 6);
+    const filas = memoria.tiempoDesde(desde.getTime());
+    const max = Math.max(1, ...filas.map((f) => f.minutos));
+    const total = filas.reduce((a, f) => a + f.minutos, 0);
+    const hm = (m) => `${Math.floor(m / 60)}h ${m % 60}m`;
+    w.panelHTML(
+      periodo === 'semana' ? 'Tiempo de la semana' : 'Tiempo de hoy',
+      `<div class="bloque"><div class="grande-num">${hm(total)}</div><p class="ayuda">${memoria.pomodorosHoy()} pomodoros hoy · ${memoria.pomodorosSemana()} en la semana</p></div>` +
+        `<div class="bloque">${filas.length ? filas.map((f) => `<div class="barra"><span>${w.esc(f.proyecto)}</span><i style="width:${(100 * f.minutos) / max}%"></i><span>${hm(f.minutos)}</span></div>`).join('') : '<p class="ayuda">Aún no hay tiempo registrado. Dime «empiezo con…».</p>'}</div>`,
+    );
+    return { ok: true, total_minutos: total, proyectos: filas, pomodoros_hoy: memoria.pomodorosHoy() };
+  },
+
+  // ---------- Rutinas ----------
+  async buenosDias() {
+    const hoy = new Date();
+    const fin = new Date();
+    fin.setHours(23, 59, 59, 999);
+    const deHoy = timers.lista.filter((t) => t.fin <= fin.getTime()).sort((a, b) => a.fin - b.fin);
+    const pend = memoria.tareasPendientes();
+    let clima = null;
+    if (ajustes.ciudad) {
+      try {
+        clima = await app.clima(ajustes.ciudad, true);
+      } catch {}
+    }
+    w.panelHTML(
+      'Buenos días ☀️',
+      [
+        `<div class="bloque" style="--i:0"><div class="grande-num">${hoy.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })}</div><p style="text-transform:capitalize">${hoy.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })}</p>${clima?.ok ? `<p>${Math.round(clima.temperatura)}° en ${w.esc(clima.ciudad)} · ${w.esc(clima.descripcion)} · lluvia ${clima.lluvia ?? 0}%</p>` : ''}</div>`,
+        `<div class="bloque" style="--i:1"><h3>Recordatorios de hoy</h3>${deHoy.length ? '<ul>' + deHoy.map((t) => `<li>${agenda.cuando(t.fin).replace('hoy ', '')} · ${w.esc(t.etiqueta || 'Temporizador')}</li>`).join('') + '</ul>' : '<p class="ayuda">Nada programado.</p>'}</div>`,
+        `<div class="bloque" style="--i:2"><h3>Tareas (${pend.length})</h3>${pend.length ? '<ul>' + pend.slice(0, 6).map((t) => `<li>${t.prioridad === 'alta' ? '🔥 ' : ''}${w.esc(t.texto)}</li>`).join('') + '</ul>' : '<p class="ayuda">Sin pendientes.</p>'}</div>`,
+      ].join(''),
+    );
+    cara.reaccionar('feliz');
+    return { ok: true, clima: clima?.ok ? clima : 'sin ciudad en ajustes', recordatorios_hoy: deHoy.map((t) => `${agenda.cuando(t.fin)} ${t.etiqueta}`), tareas: pend.slice(0, 8).map((t) => `${t.texto} (${t.prioridad})`), nota: 'Ya se ve en pantalla. Saluda con energía, resume en 2 frases y sugiere por cuál tarea empezar.' };
+  },
+  cierreDelDia() {
+    const inicio = new Date();
+    inicio.setHours(0, 0, 0, 0);
+    const hechas = memoria.tareasHechasHoy();
+    const pend = memoria.tareasPendientes();
+    const tiempos = memoria.tiempoDesde(inicio.getTime());
+    const total = tiempos.reduce((a, f) => a + f.minutos, 0);
+    if (memoria.trabajoActual()) memoria.terminarTrabajo();
+    w.panelHTML(
+      'Cierre del día 🌙',
+      [
+        `<div class="bloque" style="--i:0"><h3>Trabajaste</h3><div class="grande-num">${Math.floor(total / 60)}h ${total % 60}m</div><p class="ayuda">${memoria.pomodorosHoy()} pomodoros${tiempos.length ? ' · ' + tiempos.map((f) => `${w.esc(f.proyecto)} ${f.minutos}m`).join(' · ') : ''}</p></div>`,
+        `<div class="bloque" style="--i:1"><h3>Hiciste (${hechas.length})</h3>${hechas.length ? '<ul>' + hechas.map((t) => `<li>✅ ${w.esc(t.texto)}</li>`).join('') + '</ul>' : '<p class="ayuda">Nada marcado como hecho hoy.</p>'}</div>`,
+        `<div class="bloque" style="--i:2"><h3>Queda para mañana (${pend.length})</h3>${pend.length ? '<ul>' + pend.slice(0, 8).map((t) => `<li>${w.esc(t.texto)}</li>`).join('') + '</ul>' : '<p class="ayuda">¡Todo al día!</p>'}</div>`,
+      ].join(''),
+    );
+    cara.reaccionar(hechas.length ? 'celebrar' : 'feliz');
+    return { ok: true, minutos_trabajados: total, hechas: hechas.map((t) => t.texto), pendientes: pend.map((t) => t.texto), pomodoros: memoria.pomodorosHoy(), nota: 'Felicítalo por lo hecho, y pregúntale qué hará mañana para agregarlo con agregar_tarea.' };
+  },
+  pausasActivas(minutos) {
+    timers.lista.filter((t) => t.pausa).forEach((t) => alarmas.cancelar(t.id));
+    timers.lista = timers.lista.filter((t) => !t.pausa);
+    guardarTimers();
+    if (!minutos) {
+      w.pintarRelojes(timers.lista, app.cancelarTimer);
+      return { ok: true, estado: 'apagadas' };
+    }
+    const r = app.crearRecordatorio({ texto: 'Pausa activa: agua, estírate y descansa la vista', cada_minutos: minutos });
+    const t = timers.lista[timers.lista.length - 1];
+    if (r.ok && t) {
+      t.pausa = true;
+      guardarTimers();
+    }
+    return r;
+  },
+  async tasaCambio({ cantidad = 1, de, a }) {
+    const D = String(de || '').toUpperCase().slice(0, 3);
+    const A = String(a || '').toUpperCase().slice(0, 3);
+    const j = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(D)}`).then((r) => r.json());
+    const tasa = j?.rates?.[A];
+    if (!tasa) return { ok: false, error: 'No encontré esa moneda.' };
+    const total = Number(cantidad) * tasa;
+    const fmt = (n, m) => n.toLocaleString('es-CO', { style: 'currency', currency: m, maximumFractionDigits: 2 });
+    w.mostrarGrande?.(`<div class="g-fecha">${fmt(Number(cantidad), D)} =</div><div class="g-hora" style="font-size:clamp(40px,8vw,90px)">${fmt(total, A)}</div><div class="g-detalle">Tasa del día · ${new Date(j.time_last_update_unix * 1000).toLocaleDateString('es-CO')}</div>`);
+    return { ok: true, resultado: fmt(total, A), tasa };
+  },
+
   alUsarAccion(nombre, args, r) {
     if (nombre === 'recordar_dato') r.ok ? w.tarjetaVuela('dato', args.dato) : w.tarjetaVuela('bloqueado', r.error);
     if (nombre === 'guardar_nota') r.ok ? w.tarjetaVuela('nota', args.texto, args.etiqueta ? '#' + args.etiqueta : '') : w.tarjetaVuela('bloqueado', r.error);
@@ -171,6 +343,7 @@ setInterval(() => {
   // Pomodoro: enfoque → descanso → enfoque… y al final, celebración.
   const e = timers.enfoque;
   if (e && e.fin <= ahora) {
+    if (e.fase === 'trabajo') memoria.sumarPomodoro();
     if (e.fase === 'trabajo' && e.ciclo < e.ciclos) {
       Object.assign(e, { fase: 'descanso', inicio: ahora, fin: ahora + e.descanso * 60000 });
       avisoDeTroco(`Terminó el bloque ${e.ciclo} de enfoque. Dile corto que descanse ${e.descanso} minutos.`, '☕ ¡A descansar!', `Bloque ${e.ciclo} de ${e.ciclos} listo · ${e.descanso} min de descanso`);
@@ -183,6 +356,7 @@ setInterval(() => {
       setTimeout(() => cara.expresar('feliz', 5000), 2600);
     }
     guardarTimers();
+    if (timers.enfoque) alarmas.programar('pomodoro', timers.enfoque.fin, timers.enfoque.fase === 'trabajo' ? '☕ ¡A descansar!' : '🍅 ¡De vuelta al enfoque!', 'Pomodoro');
   }
   w.pintarPomodoro(timers.enfoque, () => {
     app.detenerEnfoque();
@@ -192,13 +366,22 @@ setInterval(() => {
   // Temporizadores y recordatorios.
   const vencidos = timers.lista.filter((t) => t.fin <= ahora);
   if (vencidos.length) {
-    timers.lista = timers.lista.filter((t) => t.fin > ahora);
-    guardarTimers();
     for (const t of vencidos) {
-      if (t.tipo === 'recordatorio') avisoDeTroco(`Recuérdale ahora: ${t.etiqueta}`, '🔔 Recordatorio', t.etiqueta);
+      // Si la app estaba cerrada, Android ya avisó con notificación: no se repite la alarma tarde.
+      const tarde = alarmas.disponible() && ahora - t.fin > 90000;
+      if (t.repetir) {
+        t.inicio = ahora;
+        t.fin = agenda.siguiente(t.repetir, ahora);
+        t.cuando = agenda.cuando(t.fin);
+        alarmaSistema(t);
+      } else timers.lista = timers.lista.filter((x) => x !== t);
+      if (tarde) continue;
+      if (t.tipo === 'recordatorio') avisoDeTroco(`Recuérdale ahora: ${t.etiqueta}`, t.pausa ? '🧘 Pausa activa' : '🔔 Recordatorio', t.etiqueta);
       else avisoDeTroco(`Sonó el temporizador${t.etiqueta ? ' de ' + t.etiqueta : ''}. Avísale corto.`, '⏰ ¡Tiempo!', t.etiqueta);
     }
+    guardarTimers();
   }
+  w.pintarTrabajo(memoria.trabajoActual(), () => app.terminarTrabajo());
   w.pintarRelojes(timers.lista, app.cancelarTimer);
 
   // Estado de reposo: cara de enfoque si hay pomodoro, dormido si no.
@@ -348,6 +531,7 @@ async function despertar(textoInicial = '', porVoz = false) {
         },
         suTexto: (t) => {
           subtitulo('el', t);
+          reaccionarATexto(t);
           anotar(ajustes.nombre, t);
         },
         aviso: (m) => toast(m),

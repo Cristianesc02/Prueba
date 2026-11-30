@@ -34,6 +34,16 @@ export const DEFAULTS = {
     mostrar_hora: 'on',
     clima: 'on',
     poner_cara: 'on',
+    agregar_tarea: 'on',
+    completar_tarea: 'on',
+    ver_tareas: 'on',
+    empezar_trabajo: 'on',
+    terminar_trabajo: 'on',
+    informe_tiempo: 'on',
+    buenos_dias: 'on',
+    cierre_del_dia: 'on',
+    pausas_activas: 'on',
+    tasa_cambio: 'on',
   },
 };
 

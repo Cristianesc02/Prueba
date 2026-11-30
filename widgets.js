@@ -53,6 +53,9 @@ const ESTILO = {
   dato: { icono: '🧠', titulo: 'Lo recordaré', destino: '#ins-datos' },
   timer: { icono: '⏱', titulo: 'Temporizador', destino: '#relojes' },
   recordatorio: { icono: '🔔', titulo: 'Recordatorio', destino: '#relojes' },
+  tarea: { icono: '✅', titulo: 'Tarea agregada', destino: '#ins-tareas' },
+  hecha: { icono: '🎉', titulo: 'Tarea hecha', destino: '#ins-tareas' },
+  trabajo: { icono: '⏱', titulo: 'Midiendo tiempo', destino: '#trabajo' },
   borrado: { icono: '🗑', titulo: 'Borrado', destino: null },
   bloqueado: { icono: '🔒', titulo: 'No lo guardo', destino: null },
 };
@@ -93,16 +96,39 @@ function mostrarTarjeta(tipo, texto, detalle) {
 }
 
 // ---------- Insignias (contador de notas y datos) ----------
-export function insignias(nNotas, nDatos, abrir) {
+export function insignias(nNotas, nDatos, abrir, nTareas = 0) {
   const n = $('#ins-notas');
   const d = $('#ins-datos');
+  const t = $('#ins-tareas');
   n.querySelector('b').textContent = nNotas;
   d.querySelector('b').textContent = nDatos;
-  n.hidden = false; // siempre visible: también sirve de destino de la animación
-  d.hidden = false;
+  t.querySelector('b').textContent = nTareas;
+  n.hidden = d.hidden = t.hidden = false; // siempre visibles: también son destino de las animaciones
   n.onclick = () => abrir('notas');
   d.onclick = () => abrir('datos');
+  t.onclick = () => abrir('tareas');
 }
+
+// Panel genérico con HTML propio (tareas, informe de tiempo, resumen del día).
+export function panelHTML(titulo, html, alClic) {
+  $('#widgets .panel')?.remove();
+  const el = document.createElement('div');
+  el.className = 'panel';
+  el.innerHTML = `<div class="p-cabeza"><h2>${esc(titulo)}</h2><button aria-label="Cerrar">✕</button></div><div class="p-cuerpo">${html}</div>`;
+  $('#widgets').appendChild(el);
+  const cerrar = () => {
+    el.classList.add('sale');
+    setTimeout(() => el.remove(), 300);
+  };
+  el.querySelector('.p-cabeza button').onclick = cerrar;
+  el.addEventListener('click', (e) => {
+    if (e.target === el) cerrar();
+    else alClic?.(e);
+  });
+  setTimeout(() => el.isConnected && cerrar(), 30000);
+  return el;
+}
+export { esc };
 
 // ---------- Temporizadores con anillo ----------
 const R = 26;
@@ -119,14 +145,17 @@ export function pintarRelojes(lista, cancelar) {
       el.className = 'reloj';
       el.dataset.id = t.id;
       el.innerHTML = `<svg viewBox="0 0 64 64"><circle class="pista" cx="32" cy="32" r="${R}"/><circle class="avance" cx="32" cy="32" r="${R}" stroke-dasharray="${C}"/></svg>
-        <div class="r-tiempo"></div><div class="r-etiqueta">${t.tipo === 'recordatorio' ? '🔔 ' : ''}${esc(t.etiqueta || 'Temporizador')}</div><button aria-label="Cancelar">✕</button>`;
+        <div class="r-tiempo"></div><div class="r-etiqueta">${t.repetir ? '🔁 ' : t.tipo === 'recordatorio' ? '🔔 ' : ''}${esc(t.etiqueta || 'Temporizador')}</div><button aria-label="Cancelar">✕</button>`;
       el.querySelector('button').onclick = () => cancelar(t.id);
       cont.appendChild(el);
     }
     const total = t.fin - t.inicio;
     const resta = t.fin - ahora;
     el.querySelector('.avance').style.strokeDashoffset = String(C * (1 - Math.max(0, resta) / total));
-    el.querySelector('.r-tiempo').textContent = mmss(resta);
+    // Lejanos o repetidos: se muestra cuándo suena en vez de la cuenta regresiva.
+    const lejos = resta > 3 * 3600000 || t.repetir;
+    el.querySelector('.r-tiempo').textContent = lejos && resta > 3600000 ? t.cuando || '' : mmss(resta);
+    el.classList.toggle('lejos', !!(lejos && resta > 3600000));
     el.classList.toggle('urgente', resta < 10000);
   }
   cont.hidden = lista.length === 0;
@@ -209,6 +238,10 @@ function aviso(html, ms = 9000, clase = '') {
   return el;
 }
 
+export function mostrarGrande(html) {
+  return aviso(html, 11000, 'cambio');
+}
+
 export function mostrarReloj() {
   const pinta = (el) => {
     const d = new Date();
@@ -229,4 +262,16 @@ export function mostrarClima(c) {
     11000,
     'clima',
   );
+}
+
+// Chip del proyecto en curso (registro de tiempo).
+export function pintarTrabajo(actual, parar) {
+  const el = $('#trabajo');
+  if (!actual) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.querySelector('span').textContent = `⏱ ${actual.proyecto} · ${mmss(Date.now() - actual.inicio)}`;
+  el.querySelector('button').onclick = parar;
 }

@@ -136,7 +136,7 @@ await page.waitForFunction(() => window.__setup);
 const setup = await page.evaluate(() => window.__setup);
 check('setup usa el modelo elegido', setup.model === 'models/gemini-x-flash-native-audio', setup.model);
 check('setup pide audio y voz', setup.generationConfig.responseModalities[0] === 'AUDIO' && setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName === 'Puck');
-check('setup declara acciones', setup.tools[0].functionDeclarations.length === 13);
+check('setup declara acciones', setup.tools[0].functionDeclarations.length === 23);
 check('setup lleva personalidad', setup.systemInstruction.parts[0].text.includes('colombiano'));
 await page.waitForSelector('#mic:not([hidden])');
 check('indicador de micrófono visible', true);
