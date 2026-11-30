@@ -11,6 +11,7 @@ export const DEFAULTS = {
     'buen humor; puedes decir "parce" de vez en cuando, sin exagerar. Respondes corto (1 a 3 ' +
     'frases) salvo que te pidan más detalle. Si no sabes algo, lo dices.',
   colorOjos: '#7cf7ff',
+  vista: 'casa', // 'casa' = Troco en su casita · 'cara' = solo la cara grande
   ciudad: '', // para el clima, si no dices cuál
   tonoVoz: 0.85, // un poco más grave: voz masculina // modo gratis: <1 más grave, >1 más agudo
   velocidadVoz: 1.05,

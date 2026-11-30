@@ -24,7 +24,8 @@ export const EXPRESIONES = {
 const lerp = (a, b, t) => a + (b - a) * t;
 
 export class Cara {
-  constructor(svg) {
+  // opciones.juegos = false: sin juegos dentro de la cara (en la casita juega todo el cuerpo).
+  constructor(svg, opciones = {}) {
     this.svg = svg;
     this.base = 'durmiendo';
     this.temporal = null; // expresión puntual (p. ej. "feliz" por 3 s)
@@ -41,7 +42,7 @@ export class Cara {
     this.g = [1, 1];
     this.rutinaId = 0;
     this.#construir();
-    this.#programarJuegos();
+    if (opciones.juegos !== false) this.#programarJuegos();
     this.#programarParpadeo();
     this.#programarMirada();
     requestAnimationFrame(this.#frame);

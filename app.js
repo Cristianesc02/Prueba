@@ -1,5 +1,6 @@
 import { DEFAULTS, VOCES } from './config.js';
 import { Cara } from './face.js';
+import { Casa } from './casa.js';
 import { memoria } from './memory.js';
 import { crearAcciones, DECLARACIONES, accionesPara } from './tools.js';
 import { SesionLive, listarModelos, elegirModeloVoz, elegirModeloTexto, resumir, traducirError } from './live.js';
@@ -32,9 +33,10 @@ let ajustes = leerAjustes();
 const clave = () => localStorage.getItem(KEY_CLAVE) || '';
 
 // ---------- Cara ----------
-const cara = new Cara($('#cara'));
+// Por defecto Troco vive en su casita (camina, juega, trabaja, duerme). En ⚙ se puede volver a "solo la cara".
+const cara = ajustes.vista === 'cara' ? new Cara($('#cara')) : new Casa($('#escena'), $('#cara'));
 window.trocoCara = cara;
-ambiente.elegir(ajustes.ambiente);
+ambiente.elegir(ajustes.vista === 'cara' ? ajustes.ambiente : 'ninguno');
 if (new Date().getMonth() === 11) cara.accesorio('navidad'); // diciembre: gorro de Navidad 🎄
 cara.setColor(ajustes.colorOjos);
 cara.setEstado('durmiendo');
@@ -1162,6 +1164,7 @@ function abrirAjustes() {
   $('#macDireccion').value = mac.config().direccion || '';
   $('#macCodigo').value = mac.config().codigo || '';
   $('#macEstado').textContent = mac.vivo ? '✔ Conectado' : mac.configurado() ? 'Sin conexión ahora' : '';
+  $('#vista').value = ajustes.vista === 'cara' ? 'cara' : 'casa';
   $('#ambienteSel').innerHTML = Object.entries(ambiente.AMBIENTES).map(([k, v]) => `<option value="${k}" ${k === (ajustes.ambiente || 'auto') ? 'selected' : ''}>${v}</option>`).join('');
   $('#motor').value = ajustes.motor;
   $('#claveClaude').value = localStorage.getItem('troco.clave.claude') || '';
@@ -1276,6 +1279,7 @@ $('#form').addEventListener('submit', (e) => {
     voz: $('#voz').value,
     motor: $('#motor').value,
     ambiente: $('#ambienteSel').value,
+    vista: $('#vista').value,
     modeloClaude: $('#modeloClaude').value,
     respaldoDiario: $('#respaldoDiario').checked,
     musicaPorMac: $('#musicaPorMac').checked,
@@ -1292,9 +1296,11 @@ $('#form').addEventListener('submit', (e) => {
     escuchaSiempre: $('#escuchaSiempre').checked,
     acciones: Object.fromEntries([...document.querySelectorAll('[data-accion]')].map((c) => [c.dataset.accion, c.checked ? 'on' : 'off'])),
   };
+  const vistaAntes = cara instanceof Casa ? 'casa' : 'cara';
   localStorage.setItem(KEY_AJUSTES, JSON.stringify(ajustes));
+  if (ajustes.vista !== vistaAntes) return location.reload();
   cara.setColor(ajustes.colorOjos);
-  ambiente.elegir(ajustes.ambiente);
+  ambiente.elegir(ajustes.vista === 'cara' ? ajustes.ambiente : 'ninguno');
   document.title = ajustes.nombre;
   toast('Guardado ✔');
   prepararOido();
