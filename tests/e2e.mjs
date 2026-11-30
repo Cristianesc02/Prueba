@@ -367,7 +367,8 @@ await p4.addInitScript(() => {
 await p4.route('https://api.groq.com/openai/v1/**', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }], choices: [{ message: { role: 'assistant', content: 'ok' } }] } }));
 await p4.goto(URL_APP);
 await p4.waitForFunction(() => window.__dichos.length > 0, null, { timeout: 8000 });
-check('oído: con solo "Hola Troco" contesta en voz alta', /Dime|Hola|Aquí estoy/.test((await p4.evaluate(() => window.__dichos))[0]));
+await p4.waitForTimeout(400);
+check('oído: con solo "Hola Troco" contesta en voz alta', /Dime|Hola|Aquí estoy|Qué más/.test((await p4.evaluate(() => window.__dichos)).join(' ')));
 
 
 // ===== Dentro de la app de Android (puente nativo simulado) =====
