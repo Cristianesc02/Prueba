@@ -264,7 +264,11 @@ export class SesionLive {
     this.#enviar({ clientContent: { turns: [{ role: 'user', parts: [{ text: texto }] }], turnComplete: true } });
   }
 
-  estaHablando() {
+  saludar() {
+    this.avisar('[Aviso del sistema, no lo dijo Cristian] Cristian te acaba de llamar por tu nombre. Salúdalo en pocas palabras y escucha.');
+  }
+
+    estaHablando() {
     return this.#sonando();
   }
 

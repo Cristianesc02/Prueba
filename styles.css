@@ -33,6 +33,7 @@ html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--tex
 #subtitulo.tu { color: var(--texto); opacity: .75; }
 #pista { position: fixed; bottom: 4vh; margin: 0; color: var(--suave); font-size: 18px; animation: pista 2.5s ease-in-out infinite; }
 @keyframes pista { 50% { opacity: .35; } }
+#pista.oyendo { animation: none; opacity: .8; font-size: 16px; max-width: 90vw; text-align: center; }
 
 /* Abajo y centrado: nunca tapa los ojos ni la boca. */
 #toast { position: fixed; left: 50%; bottom: 12vh; transform: translateX(-50%); max-width: 90vw;

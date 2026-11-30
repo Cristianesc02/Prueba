@@ -300,7 +300,7 @@ await p3.addInitScript(() => {
       if (n === 1) {
         // Primero algo que NO es su nombre…
         setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'yo toco la guitarra' }], { isFinal: true })] }), 200);
-        setTimeout(() => this.onend?.(), 300);
+        setTimeout(() => this.onend?.(), 1500);
       }
       if (n === 2) {
         // …y luego lo llama.
@@ -333,12 +333,44 @@ check('oído: pide un primer toque', (await p3.textContent('#pista')).includes('
 await p3.keyboard.press('a'); // primer gesto (Chrome lo exige para poder hablar)
 await p3.waitForSelector('#oreja:not([hidden])');
 check('oído: indicador "esperando su nombre" visible', true);
-check('oído: la pista dice cómo llamarlo', (await p3.textContent('#pista')).includes('Hola Troco'));
+check('oído: la pista dice cómo llamarlo (o muestra lo que oye)', /Hola Troco|👂/.test(await p3.textContent('#pista')));
+await p3.waitForSelector('#pista.oyendo');
+check('oído: muestra en pantalla lo que oye', (await p3.textContent('#pista')).includes('yo toco la guitarra'));
 await p3.waitForSelector('#relojes .reloj', { timeout: 10000 });
 check('oído: "yo toco la guitarra" no lo despierta y "hola troco" sí', (await p3.evaluate(() => window.__recs)) >= 2);
 check('oído: el resto de la frase llega como pedido', pedido === 'pon un timer de 5 segundos', pedido);
 check('oído: puso el timer sin tocar la pantalla', (await p3.textContent('#relojes')).includes('00:0'));
 check('oído: el indicador de micrófono de conversación se ve', await p3.isVisible('#mic'));
+
+
+// Solo "Hola Troco" (sin pedido): contesta en voz alta.
+const p4 = await ctx.newPage();
+p4.on('pageerror', (e) => errores.push('saludo: ' + e.message));
+await p4.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  window.__dichos = [];
+  let n = 0;
+  window.SpeechRecognition = window.webkitSpeechRecognition = class {
+    start() {
+      if (++n === 1) {
+        setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'hola troco' }], { isFinal: true })] }), 200);
+        setTimeout(() => this.onend?.(), 300);
+      }
+    }
+    abort() {}
+    stop() {}
+  };
+  window.speechSynthesis.speak = (u) => {
+    window.__dichos.push(u.text);
+    setTimeout(() => u.onend?.(), 100);
+  };
+});
+await p4.route('https://api.groq.com/openai/v1/**', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }], choices: [{ message: { role: 'assistant', content: 'ok' } }] } }));
+await p4.goto(URL_APP);
+await p4.keyboard.press('a');
+await p4.waitForFunction(() => window.__dichos.length > 0, null, { timeout: 8000 });
+check('oído: con solo "Hola Troco" contesta en voz alta', /Dime|Hola|Aquí estoy/.test((await p4.evaluate(() => window.__dichos))[0]));
 
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
 

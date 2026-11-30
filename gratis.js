@@ -257,7 +257,10 @@ export class SesionGratis {
         u.pitch = this.tonoVoz ?? 0.9;
         u.onboundary = () => (this.pulso = 0.35);
         u.onend = fin;
-        u.onerror = fin;
+        u.onerror = (e) => {
+          if (e.error === 'not-allowed') this.on.aviso?.('Toca la pantalla una vez para que pueda hablar.');
+          fin();
+        };
         pendientes++;
         speechSynthesis.speak(u);
       }
@@ -265,6 +268,16 @@ export class SesionGratis {
       // Seguro por si el navegador no avisa que terminó.
       setTimeout(() => this.hablando && this._fin?.(), 4000 + limpio.length * 120);
     });
+  }
+
+  saludar() {
+    const frases = ['¿Sí? Dime.', '¡Hola! ¿Qué necesitas?', 'Aquí estoy, parce.', '¿Qué más? Dime.'];
+    const r = this.rec;
+    this.rec = null;
+    try {
+      r?.abort();
+    } catch {}
+    this.#decir(frases[Math.floor(Math.random() * frases.length)]).then(() => this.#escuchar());
   }
 
   estaHablando() {

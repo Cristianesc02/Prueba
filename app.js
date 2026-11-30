@@ -258,6 +258,14 @@ function prepararOido() {
       pintarPista();
       if (msg) toast(msg, 6000);
     },
+    // Muestra lo que va oyendo: así se sabe si el micrófono funciona y cómo escribe "Troco".
+    alEscuchar: (texto, final, error) => {
+      const el = $('#pista');
+      el.classList.add('oyendo');
+      el.textContent = error ? `👂 ${error}` : `👂 «${texto.slice(-70)}»`;
+      clearTimeout(pintarPista._t);
+      pintarPista._t = setTimeout(pintarPista, final || error ? 3500 : 6000);
+    },
   });
 }
 function escucharSiempre() {
@@ -266,6 +274,7 @@ function escucharSiempre() {
   oido.iniciar();
 }
 function pintarPista() {
+  $('#pista').classList.remove('oyendo');
   const oyendo = oido?.activo;
   $('#oreja').hidden = !oyendo || !!sesion;
   $('#pista').textContent = oyendo
@@ -348,8 +357,11 @@ async function despertar(textoInicial = '', porVoz = false) {
       s.ultimaActividad = Date.now();
       s.avisar(textoInicial);
     } else if (porVoz) {
+      // Lo llamaste por su nombre: contesta para que sepas que te oyó.
       w.blip();
-      cara.expresar('feliz', 1200);
+      cara.expresar('feliz', 1500);
+      s.ultimaActividad = Date.now();
+      s.saludar?.();
     }
   } catch (e) {
     console.error(e);
