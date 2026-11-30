@@ -12,6 +12,7 @@
 <body>
   <main id="escena" aria-label="Cara de Troco. Tócala para hablar.">
     <div id="mic" title="Micrófono abierto" hidden>● escuchando</div>
+    <div id="oreja" title="Esperando que digas su nombre" hidden>👂 esperando su nombre</div>
     <div id="pomodoro" hidden>
       <div class="p-fila"><span class="p-fase"></span><span class="p-tiempo"></span><button aria-label="Detener pomodoro">✕</button></div>
       <div class="p-barra"><i></i></div>
@@ -84,6 +85,8 @@
         <label>Tu ciudad (para el clima) <input id="ciudad" placeholder="Ej: Medellín"></label>
         <label class="fila">Se duerme tras (segundos sin hablar) <input id="segundosParaDormir" type="number" min="10" max="600"></label>
         <label class="fila"><input id="mostrarSubtitulos" type="checkbox"> Mostrar subtítulos</label>
+        <label class="fila"><input id="escuchaSiempre" type="checkbox"> Escuchar siempre: se despierta cuando dices «Hola Troco»</label>
+        <p class="ayuda">Mientras está prendido, el micrófono queda abierto con la app en pantalla y lo que se oye pasa por el reconocimiento de voz de Google.</p>
       </section>
 
       <section>

@@ -24,6 +24,9 @@ const URL_APP = `http://localhost:${server.address().port}/`;
 
 // Gemini falso: se inyecta en la página en lugar del WebSocket real.
 const FAKE = () => {
+  // Esta parte prueba Gemini: sin reconocimiento de voz de Chrome (la escucha siempre se prueba aparte).
+  delete window.SpeechRecognition;
+  delete window.webkitSpeechRecognition;
   const RealWS = window.WebSocket;
   window.__log = [];
   window.__setup = null;
@@ -202,6 +205,7 @@ const p2 = await ctx.newPage();
 p2.on('pageerror', (e) => errores.push('gratis: ' + e.message));
 await p2.addInitScript(() => {
   localStorage.clear();
+  localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false }));
   window.__dichos = [];
   // Reconocimiento de voz simulado: "oye" una frase distinta cada vez.
   const frases = ['Troco, anota que el lunes llevo el carro al taller', '¿qué notas tengo?'];
@@ -279,6 +283,62 @@ await p2.waitForTimeout(500);
 check('gratis: se duerme al tocar', (await p2.getAttribute('#cara', 'data-estado')) === 'durmiendo');
 const memG2 = await p2.evaluate(() => JSON.parse(localStorage.getItem('troco.memoria.v1')));
 check('gratis: resumen guardado', memG2.resumenes.length === 1, JSON.stringify(memG2.resumenes));
+
+
+// ===== Escucha siempre: "Hola Troco, pon un timer de 5 segundos" sin tocar =====
+const p3 = await ctx.newPage();
+p3.on('pageerror', (e) => errores.push('oido: ' + e.message));
+await p3.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  window.__dichos = [];
+  window.__recs = 0;
+  window.SpeechRecognition = window.webkitSpeechRecognition = class {
+    start() {
+      const n = ++window.__recs;
+      setTimeout(() => this.onstart?.(), 10);
+      if (n === 1) {
+        // Primero algo que NO es su nombre…
+        setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'yo toco la guitarra' }], { isFinal: true })] }), 200);
+        setTimeout(() => this.onend?.(), 300);
+      }
+      if (n === 2) {
+        // …y luego lo llama.
+        setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'hola troco pon un timer' }], { isFinal: false })] }), 200);
+        setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'hola troco pon un timer de 5 segundos' }], { isFinal: true })] }), 500);
+      }
+    }
+    abort() {}
+    stop() {}
+  };
+  window.speechSynthesis.speak = (u) => {
+    window.__dichos.push(u.text);
+    setTimeout(() => u.onend?.(), 100);
+  };
+});
+let pedido = null;
+await p3.route('https://api.groq.com/openai/v1/models', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }] } }));
+await p3.route('https://api.groq.com/openai/v1/chat/completions', async (r) => {
+  const body = JSON.parse(r.request().postData());
+  const ultimo = body.messages[body.messages.length - 1];
+  if (ultimo.role === 'user' && !pedido) {
+    pedido = ultimo.content;
+    return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'w1', type: 'function', function: { name: 'temporizador', arguments: '{"segundos":5}' } }] } }] } });
+  }
+  return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Listo, cinco segundos.' } }] } });
+});
+await p3.goto(URL_APP);
+await p3.waitForTimeout(400);
+check('oído: pide un primer toque', (await p3.textContent('#pista')).includes('Toca una vez'));
+await p3.keyboard.press('a'); // primer gesto (Chrome lo exige para poder hablar)
+await p3.waitForSelector('#oreja:not([hidden])');
+check('oído: indicador "esperando su nombre" visible', true);
+check('oído: la pista dice cómo llamarlo', (await p3.textContent('#pista')).includes('Hola Troco'));
+await p3.waitForSelector('#relojes .reloj', { timeout: 10000 });
+check('oído: "yo toco la guitarra" no lo despierta y "hola troco" sí', (await p3.evaluate(() => window.__recs)) >= 2);
+check('oído: el resto de la frase llega como pedido', pedido === 'pon un timer de 5 segundos', pedido);
+check('oído: puso el timer sin tocar la pantalla', (await p3.textContent('#relojes')).includes('00:0'));
+check('oído: el indicador de micrófono de conversación se ve', await p3.isVisible('#mic'));
 
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
 

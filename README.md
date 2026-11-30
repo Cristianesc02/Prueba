@@ -14,6 +14,7 @@ Asistente personal con cara animada para la tablet. Le hablas, te responde con v
 
 | Haces | Troco |
 |---|---|
+| Dices «Hola Troco» (o «Oye Troco», «Troco, …») | Despierta solo. Si dices todo seguido («Hola Troco, pon un timer de 5 minutos») lo hace de una |
 | Tocas la cara dormida | Despierta y escucha (punto rojo = micrófono abierto) |
 | Le hablas | Responde con voz; la boca se mueve con lo que dice |
 | Le hablas encima | (solo en modo Gemini) se calla y te escucha |
@@ -38,6 +39,8 @@ Qué le puedes pedir:
 | Clima | "¿cómo está el clima en Medellín?" | Tarjeta con temperatura, máx/mín y lluvia |
 | Caras | "pon cara de sorprendido" | Cambia de expresión |
 | Conversar | Cualquier pregunta | Responde con voz y subtítulos |
+
+**Escucha siempre** (se apaga en ⚙): al abrir la app tócala una vez y desde ahí queda esperando su nombre (👂 arriba a la izquierda). Mientras espera, lo que se oye pasa por el reconocimiento de voz de Google.
 
 Mientras duerme, juega solo: bosteza, espía con un ojo, sueña con corazones, silba, cabecea, se estira y ronca con burbujas.
 

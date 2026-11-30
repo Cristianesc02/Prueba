@@ -112,6 +112,7 @@ export class SesionLive {
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
     this.entrada = new AudioContext({ sampleRate: 16000 });
+    this.salida.resume?.().catch(() => {}); // por si despertó por voz, sin toque
     await this.entrada.audioWorklet.addModule(new URL('./capture-worklet.js', import.meta.url));
     const src = this.entrada.createMediaStreamSource(this.stream);
     const an = this.entrada.createAnalyser();

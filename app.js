@@ -5,6 +5,7 @@ import { crearAcciones, DECLARACIONES } from './tools.js';
 import { SesionLive, listarModelos, elegirModeloVoz, elegirModeloTexto, resumir, traducirError } from './live.js';
 import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq, decirPrueba } from './gratis.js';
 import * as w from './widgets.js';
+import { Oido } from './oido.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -245,8 +246,46 @@ async function modelos() {
   return modelosCache;
 }
 
-async function despertar() {
+// ---------- Escucha siempre: lo despierta su nombre ----------
+let oido = null;
+let activado = !!navigator.userActivation?.hasBeenActive; // Chrome exige un primer toque para poder hablar
+function prepararOido() {
+  oido?.parar();
+  oido = new Oido({
+    nombre: ajustes.nombre,
+    alOir: (resto) => despertar(resto, true),
+    alEstado: (on, msg) => {
+      pintarPista();
+      if (msg) toast(msg, 6000);
+    },
+  });
+}
+function escucharSiempre() {
+  pintarPista();
+  if (!ajustes.escuchaSiempre || sesion || conectando || document.hidden || !oido?.disponible() || !activado) return;
+  oido.iniciar();
+}
+function pintarPista() {
+  const oyendo = oido?.activo;
+  $('#oreja').hidden = !oyendo || !!sesion;
+  $('#pista').textContent = oyendo
+    ? `Di «Hola ${ajustes.nombre}» o toca para hablar`
+    : ajustes.escuchaSiempre && !activado
+      ? 'Toca una vez para que siempre te escuche'
+      : 'Toca para hablar';
+}
+for (const ev of ['pointerdown', 'keydown'])
+  document.addEventListener(ev, () => {
+    activado = true;
+    setTimeout(escucharSiempre, 500);
+  });
+
+async function despertar(textoInicial = '', porVoz = false) {
   if (sesion || conectando) return;
+  if (oido?.activo) {
+    oido.parar();
+    await new Promise((r) => setTimeout(r, 350)); // que suelte el micrófono
+  }
   const gratis = ajustes.motor !== 'gemini';
   if (gratis ? !localStorage.getItem('troco.clave.groq') : !clave()) {
     toast(gratis ? 'Primero pon tu clave gratis de Groq en ⚙' : 'Primero pon tu clave de Gemini en ⚙');
@@ -300,7 +339,18 @@ async function despertar() {
     sesion = s;
     await s.iniciar();
     $('#mic').hidden = false;
+    pintarPista();
     pedirPantallaEncendida();
+    if (textoInicial) {
+      // "Hola Troco, pon un timer…": lo hace de una.
+      subtitulo('tu', textoInicial);
+      anotar('Cristian', textoInicial);
+      s.ultimaActividad = Date.now();
+      s.avisar(textoInicial);
+    } else if (porVoz) {
+      w.blip();
+      cara.expresar('feliz', 1200);
+    }
   } catch (e) {
     console.error(e);
     sesion?.cerrar();
@@ -312,6 +362,7 @@ async function despertar() {
     $('#pista').hidden = false;
   } finally {
     conectando = false;
+    if (!sesion) escucharSiempre();
   }
 }
 
@@ -333,6 +384,7 @@ async function dormir() {
   cara.nivelMic = () => 0;
   cara.setEstado(timers.enfoque?.fase === 'trabajo' ? 'enfocado' : 'durmiendo');
   soltarPantalla();
+  escucharSiempre();
   // Resumen de la conversación para la memoria (en segundo plano).
   const texto = transcripcion.map((l) => `${l.quien}: ${l.texto.trim()}`).join('\n');
   if (transcripcion.length >= 2 && texto.length > 80) {
@@ -367,7 +419,10 @@ function soltarPantalla() {
   wakeLock = null;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) dormir();
+  if (document.hidden) {
+    oido?.parar();
+    dormir();
+  } else escucharSiempre();
 });
 
 // ---------- Ajustes ----------
@@ -379,6 +434,7 @@ function abrirAjustes() {
   $('#clave').value = clave();
   for (const k of ['nombre', 'personalidad', 'colorOjos', 'segundosParaDormir', 'ciudad', 'tonoVoz', 'velocidadVoz']) $('#' + k).value = ajustes[k];
   $('#mostrarSubtitulos').checked = ajustes.mostrarSubtitulos;
+  $('#escuchaSiempre').checked = ajustes.escuchaSiempre;
   $('#motor').value = ajustes.motor;
   $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
   mostrarMotor();
@@ -481,12 +537,15 @@ $('#form').addEventListener('submit', (e) => {
     colorOjos: $('#colorOjos').value,
     segundosParaDormir: Math.max(10, +$('#segundosParaDormir').value || DEFAULTS.segundosParaDormir),
     mostrarSubtitulos: $('#mostrarSubtitulos').checked,
+    escuchaSiempre: $('#escuchaSiempre').checked,
     acciones: Object.fromEntries([...document.querySelectorAll('[data-accion]')].map((c) => [c.dataset.accion, c.checked ? 'on' : 'off'])),
   };
   localStorage.setItem(KEY_AJUSTES, JSON.stringify(ajustes));
   cara.setColor(ajustes.colorOjos);
   document.title = ajustes.nombre;
   toast('Guardado ✔');
+  prepararOido();
+  escucharSiempre();
 });
 
 $('#exportar').addEventListener('click', () => {
@@ -524,3 +583,6 @@ if (!localStorage.getItem('troco.clave.groq') && !clave()) setTimeout(() => toas
 
 // Instalable y abre sin internet (la conversación sí necesita internet).
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+prepararOido();
+escucharSiempre();

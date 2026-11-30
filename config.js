@@ -17,6 +17,7 @@ export const DEFAULTS = {
   modelo: 'auto', // 'auto' = Troco elige el mejor modelo de voz en vivo disponible para tu clave
   segundosParaDormir: 45, // sin hablar este tiempo, Troco cierra el micrófono y se duerme
   mostrarSubtitulos: true,
+  escuchaSiempre: true, // se despierta al oír su nombre ("Hola Troco")
   // Permisos de acciones: 'on' = la puede usar, 'off' = el modelo ni sabe que existe.
   // El límite está en el código (tools.js), no en el prompt.
   acciones: {
