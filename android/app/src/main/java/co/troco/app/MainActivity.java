@@ -26,11 +26,26 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import android.net.Uri;
+import android.webkit.WebResourceRequest;
+
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.Scope;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
+import java.util.Scanner;
 
 /**
  * Troco como app de Android: una pantalla completa con la página de Troco adentro.
@@ -43,6 +58,11 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     static final String URL = "https://cristianesc02.github.io/Prueba/";
     static final int PEDIR_MIC = 1;
+    static final int PEDIR_GOOGLE = 2;
+    static volatile boolean enPantalla = false; // si está en pantalla, la página maneja las alarmas
+    // El puente HTTP (para lo que no deja llamar desde la página, como Notion) solo habla con estos servidores.
+    static final String[] HOSTS_PERMITIDOS = {"api.notion.com"};
+    private String idGooglePendiente;
 
     private WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -73,7 +93,19 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " TrocoApp/1");
 
         web.addJavascriptInterface(new Puente(), "TrocoNativo");
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            // Solo la página de Troco abre adentro (ella tiene el puente). Todo lo demás va al navegador.
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (u.startsWith(URL)) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                } catch (Exception ignored) {
+                }
+                return true;
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest req) {
@@ -106,7 +138,12 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (!tieneMic()) pedirMic();
+        AlarmReceiver.crearCanal(this);
+        List<String> faltan = new ArrayList<>();
+        if (!tieneMic()) faltan.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            faltan.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (!faltan.isEmpty()) requestPermissions(faltan.toArray(new String[0]), PEDIR_MIC);
         web.loadUrl(URL);
     }
 
@@ -122,12 +159,92 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         if (code != PEDIR_MIC) return;
-        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
+        boolean ok = tieneMic();
         if (pedidoPendiente != null) {
             if (ok) pedidoPendiente.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
             else pedidoPendiente.deny();
             pedidoPendiente = null;
         }
+    }
+
+    // ---------- Google (Gmail, Calendar, Drive) ----------
+    private void pedirGoogle(String id, String scopesJson) {
+        try {
+            JSONArray a = new JSONArray(scopesJson);
+            List<Scope> scopes = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) scopes.add(new Scope(a.getString(i)));
+            AuthorizationRequest req = AuthorizationRequest.builder().setRequestedScopes(scopes).build();
+            Identity.getAuthorizationClient(this).authorize(req)
+                .addOnSuccessListener(r -> {
+                    if (r.hasResolution() && r.getPendingIntent() != null) {
+                        idGooglePendiente = id;
+                        try {
+                            startIntentSenderForResult(r.getPendingIntent().getIntentSender(), PEDIR_GOOGLE, null, 0, 0, 0);
+                        } catch (Exception e) {
+                            evento("google", id, "error", String.valueOf(e.getMessage()));
+                        }
+                    } else evento("google", id, "token", r.getAccessToken());
+                })
+                .addOnFailureListener(e -> evento("google", id, "error", String.valueOf(e.getMessage())));
+        } catch (Exception e) {
+            evento("google", id, "error", String.valueOf(e.getMessage()));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int res, Intent data) {
+        super.onActivityResult(code, res, data);
+        if (code != PEDIR_GOOGLE || idGooglePendiente == null) return;
+        String id = idGooglePendiente;
+        idGooglePendiente = null;
+        try {
+            AuthorizationResult r = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data);
+            evento("google", id, "token", r.getAccessToken());
+        } catch (Exception e) {
+            evento("google", id, "error", res == RESULT_CANCELED ? "cancelado" : String.valueOf(e.getMessage()));
+        }
+    }
+
+    // ---------- HTTP para servicios que no dejan llamar desde la página (Notion) ----------
+    private void http(String id, String metodo, String url, String encabezados, String cuerpo) {
+        new Thread(() -> {
+            HttpURLConnection con = null;
+            try {
+                URL u = new URL(url);
+                boolean permitido = "https".equals(u.getProtocol());
+                boolean host = false;
+                for (String h : HOSTS_PERMITIDOS) host |= h.equals(u.getHost());
+                if (!permitido || !host) throw new SecurityException("Servidor no permitido");
+                con = (HttpURLConnection) u.openConnection();
+                con.setRequestMethod("PATCH".equals(metodo) ? "POST" : metodo);
+                if ("PATCH".equals(metodo)) con.setRequestProperty("X-HTTP-Method-Override", "PATCH");
+                con.setConnectTimeout(15000);
+                con.setReadTimeout(20000);
+                JSONObject h = new JSONObject(encabezados == null || encabezados.isEmpty() ? "{}" : encabezados);
+                for (Iterator<String> it = h.keys(); it.hasNext(); ) {
+                    String k = it.next();
+                    con.setRequestProperty(k, h.getString(k));
+                }
+                if (cuerpo != null && !cuerpo.isEmpty()) {
+                    con.setDoOutput(true);
+                    try (OutputStream os = con.getOutputStream()) {
+                        os.write(cuerpo.getBytes("UTF-8"));
+                    }
+                }
+                int codigo = con.getResponseCode();
+                InputStream in = codigo < 400 ? con.getInputStream() : con.getErrorStream();
+                String txt = "";
+                if (in != null) try (Scanner sc = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
+                    txt = sc.hasNext() ? sc.next() : "";
+                }
+                JSONObject r = new JSONObject().put("status", codigo).put("body", txt);
+                evento("http", id, "respuesta", r.toString());
+            } catch (Exception e) {
+                evento("http", id, "error", String.valueOf(e.getMessage()));
+            } finally {
+                if (con != null) con.disconnect();
+            }
+        }).start();
     }
 
     // ---------- Pantalla ----------
@@ -154,12 +271,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        enPantalla = true;
         web.onResume();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        enPantalla = false;
         detenerEscucha(true);
         web.onPause();
     }
@@ -339,6 +458,36 @@ public class MainActivity extends Activity {
                 tts.setSpeechRate(velocidad > 0 ? velocidad : 1f);
                 tts.speak(texto, encolar ? TextToSpeech.QUEUE_ADD : TextToSpeech.QUEUE_FLUSH, null, id);
             });
+        }
+
+        @JavascriptInterface
+        public void programarAlarma(String id, double fin, String titulo, String texto, String repetir) {
+            Alarmas.programar(MainActivity.this, id, (long) fin, titulo, texto, repetir);
+        }
+
+        @JavascriptInterface
+        public void cancelarAlarma(String id) {
+            Alarmas.cancelar(MainActivity.this, id);
+        }
+
+        @JavascriptInterface
+        public void configurarTelegram(String token, String chat) {
+            Alarmas.prefs(MainActivity.this).edit().putString("tg_token", token == null ? "" : token).putString("tg_chat", chat == null ? "" : chat).apply();
+        }
+
+        @JavascriptInterface
+        public void http(String id, String metodo, String url, String encabezados, String cuerpo) {
+            MainActivity.this.http(id, metodo, url, encabezados, cuerpo);
+        }
+
+        @JavascriptInterface
+        public void pedirGoogle(String id, String scopesJson) {
+            ui.post(() -> MainActivity.this.pedirGoogle(id, scopesJson));
+        }
+
+        @JavascriptInterface
+        public int version() {
+            return 2;
         }
 
         @JavascriptInterface

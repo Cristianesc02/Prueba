@@ -56,6 +56,10 @@ const ESTILO = {
   tarea: { icono: '✅', titulo: 'Tarea agregada', destino: '#ins-tareas' },
   hecha: { icono: '🎉', titulo: 'Tarea hecha', destino: '#ins-tareas' },
   trabajo: { icono: '⏱', titulo: 'Midiendo tiempo', destino: '#trabajo' },
+  telegram: { icono: '📨', titulo: 'Enviado a Telegram', destino: null },
+  notion: { icono: '📓', titulo: 'Guardado en Notion', destino: null },
+  evento: { icono: '📅', titulo: 'Evento agendado', destino: null },
+  drive: { icono: '☁️', titulo: 'Google Drive', destino: null },
   borrado: { icono: '🗑', titulo: 'Borrado', destino: null },
   bloqueado: { icono: '🔒', titulo: 'No lo guardo', destino: null },
 };

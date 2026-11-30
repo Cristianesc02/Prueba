@@ -12,11 +12,13 @@ export const DEFAULTS = {
     'frases) salvo que te pidan más detalle. Si no sabes algo, lo dices.',
   colorOjos: '#7cf7ff',
   ciudad: '', // para el clima, si no dices cuál
-  tonoVoz: 0.9, // modo gratis: <1 más grave, >1 más agudo
+  tonoVoz: 0.85, // un poco más grave: voz masculina // modo gratis: <1 más grave, >1 más agudo
   velocidadVoz: 1.05,
+  modeloClaude: 'claude-opus-5-5', // si eliges Claude como cerebro (de pago)
   modelo: 'auto', // 'auto' = Troco elige el mejor modelo de voz en vivo disponible para tu clave
   segundosParaDormir: 45, // sin hablar este tiempo, Troco cierra el micrófono y se duerme
   mostrarSubtitulos: true,
+  respaldoDiario: true, // copia diaria en Google Drive (si está conectado)
   escuchaSiempre: true, // se despierta al oír su nombre ("Hola Troco")
   // Permisos de acciones: 'on' = la puede usar, 'off' = el modelo ni sabe que existe.
   // El límite está en el código (tools.js), no en el prompt.
@@ -45,6 +47,12 @@ export const DEFAULTS = {
     pausas_activas: 'on',
     tasa_cambio: 'on',
     festivos: 'on',
+    enviar_telegram: 'on',
+    notion: 'on',
+    gmail: 'on',
+    calendario: 'on',
+    crear_evento: 'on',
+    respaldo_drive: 'on',
   },
 };
 

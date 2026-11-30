@@ -8,6 +8,8 @@ import * as w from './widgets.js';
 import { Oido } from './oido.js';
 import { esApp, alarmas } from './nativo.js';
 import * as agenda from './agenda.js';
+import { telegram, notion, google } from './integraciones.js';
+import { MODELOS_CLAUDE, probarClaude } from './claude.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -19,6 +21,8 @@ function leerAjustes() {
   try {
     a = JSON.parse(localStorage.getItem(KEY_AJUSTES) || '{}');
   } catch {}
+  // v2: voz masculina preconfigurada (pedido de Cristian).
+  if (!a.v2) Object.assign(a, { v2: true, tonoVoz: DEFAULTS.tonoVoz, vozSistema: '' });
   return { ...DEFAULTS, ...a, acciones: { ...DEFAULTS.acciones, ...(a.acciones || {}) } };
 }
 let ajustes = leerAjustes();
@@ -65,6 +69,7 @@ const minTexto = (ms) => {
 const AVISO = '[Aviso del sistema, no lo dijo Cristian] ';
 function avisoDeTroco(textoParaModelo, titulo, texto = '') {
   w.alarma(titulo, texto);
+  if (telegram.configurado() && telegram.config().alertas !== false) telegram.enviar(`${titulo}${texto ? '\n' + texto : ''}`).catch(() => {});
   cara.expresar('sorprendido', 2500);
   if (sesion) sesion.avisar(AVISO + textoParaModelo);
 }
@@ -113,8 +118,58 @@ function reaccionarATexto(t) {
   else if (/\?\s*$/.test(t) && Math.random() < 0.5) cara.reaccionar('confundido');
 }
 
+// Las acciones de servicios que aún no están conectados no se le ofrecen al modelo.
+function permisosEfectivos() {
+  const p = { ...ajustes.acciones };
+  if (!telegram.configurado()) p.enviar_telegram = 'off';
+  if (!notion.configurado() || !esApp) p.notion = 'off';
+  if (!google.conectado() || !google.disponible()) p.gmail = p.calendario = p.crear_evento = p.respaldo_drive = 'off';
+  return p;
+}
+
 const app = {
   cara,
+  // ---------- Conexiones ----------
+  async enviarTelegram(texto) {
+    const r = await telegram.enviar(texto);
+    if (r.ok) w.tarjetaVuela('telegram', String(texto).slice(0, 80));
+    return r;
+  },
+  async guardarEnNotion(texto, tipo = 'nota') {
+    const r = await notion.guardarNota(texto, tipo);
+    if (r.ok) w.tarjetaVuela('notion', String(texto).slice(0, 80));
+    return r;
+  },
+  async gmail(cantidad = 5) {
+    const r = await google.correosNoLeidos(Math.max(1, Math.min(10, cantidad || 5)));
+    w.panelHTML(
+      `Correos sin leer (${r.total_no_leidos})`,
+      r.correos.length
+        ? r.correos.map((c, i) => `<div class="bloque" style="--i:${i}"><h3>${w.esc(c.de)}</h3><p><b>${w.esc(c.asunto)}</b></p><p class="ayuda">${w.esc(c.resumen)}</p></div>`).join('')
+        : '<p class="p-vacio">No tienes correos sin leer. 🎉</p>',
+    );
+    return { ok: true, ...r, nota: 'Ya se ven en pantalla. Resume en voz lo importante; no leas todo.' };
+  },
+  async calendario(dias = 1) {
+    const ev = await google.eventos(Math.max(1, Math.min(14, dias || 1)));
+    const hora = (e) => (e.todo_el_dia ? 'Todo el día' : new Date(e.inicio).toLocaleString('es-CO', { weekday: dias > 1 ? 'short' : undefined, hour: 'numeric', minute: '2-digit' }));
+    w.panelHTML(
+      dias > 1 ? `Tu agenda (${dias} días)` : 'Tu agenda de hoy',
+      ev.length ? ev.map((e, i) => `<div class="bloque" style="--i:${i}"><h3>${w.esc(hora(e))}</h3><p><b>${w.esc(e.titulo)}</b>${e.lugar ? ' · ' + w.esc(e.lugar) : ''}</p></div>`).join('') : '<p class="p-vacio">No tienes eventos.</p>',
+    );
+    return { ok: true, eventos: ev };
+  },
+  async crearEvento(args) {
+    const r = await google.crearEvento(args);
+    w.tarjetaVuela('evento', args.titulo, r.inicio);
+    cara.reaccionar('asentir');
+    return r;
+  },
+  async respaldoDrive() {
+    const r = await google.respaldar(memoria.exportar());
+    w.tarjetaVuela('drive', 'Copia guardada en Drive', r.archivo);
+    return r;
+  },
   crearTimer(tipo, ms, etiqueta) {
     const t = { id: 't' + Date.now().toString(36), tipo, etiqueta: String(etiqueta || '').slice(0, 60), inicio: Date.now(), fin: Date.now() + ms };
     timers.lista.push(t);
@@ -531,8 +586,9 @@ async function despertar(textoInicial = '', porVoz = false) {
     await new Promise((r) => setTimeout(r, 350)); // que suelte el micrófono
   }
   const gratis = ajustes.motor !== 'gemini';
-  if (gratis ? !localStorage.getItem('troco.clave.groq') : !clave()) {
-    toast(gratis ? 'Primero pon tu clave gratis de Groq en ⚙' : 'Primero pon tu clave de Gemini en ⚙');
+  const falta = ajustes.motor === 'claude' ? !localStorage.getItem('troco.clave.claude') : gratis ? !localStorage.getItem('troco.clave.groq') : !clave();
+  if (falta) {
+    toast(ajustes.motor === 'claude' ? 'Primero pon tu clave de Claude en ⚙' : gratis ? 'Primero pon tu clave gratis de Groq en ⚙' : 'Primero pon tu clave de Gemini en ⚙');
     abrirAjustes();
     return;
   }
@@ -550,7 +606,7 @@ async function despertar(textoInicial = '', porVoz = false) {
       modelo = ajustes.modelo === 'auto' ? elegirModeloVoz(lista) : ajustes.modelo;
       if (!modelo) throw new Error('Tu clave no tiene acceso a ningún modelo de voz en vivo de Gemini.');
     }
-    const acciones = crearAcciones(ajustes.acciones, app);
+    const acciones = crearAcciones(permisosEfectivos(), app);
     transcripcion = [];
     const Motor = gratis ? SesionGratis : SesionLive;
     const s = new Motor({
@@ -692,6 +748,13 @@ function abrirAjustes() {
   $('#mostrarSubtitulos').checked = ajustes.mostrarSubtitulos;
   $('#escuchaSiempre').checked = ajustes.escuchaSiempre;
   $('#motor').value = ajustes.motor;
+  $('#claveClaude').value = localStorage.getItem('troco.clave.claude') || '';
+  $('#modeloClaude').innerHTML = MODELOS_CLAUDE.map((m) => `<option value="${m.id}" ${m.id === ajustes.modeloClaude ? 'selected' : ''}>${m.nombre}</option>`).join('');
+  $('#tgToken').value = telegram.config().token || '';
+  $('#tgAlertas').checked = telegram.config().alertas !== false;
+  $('#notionToken').value = notion.config().token || '';
+  $('#notionPagina').value = notion.config().pagina || '';
+  $('#respaldoDiario').checked = !!ajustes.respaldoDiario;
   $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
   mostrarMotor();
   const vs = vocesDelSistema();
@@ -780,6 +843,8 @@ $('#probarGroq').addEventListener('click', async () => {
 $('#form').addEventListener('submit', (e) => {
   if (e.submitter?.value !== 'guardar') return;
   localStorage.setItem('troco.clave.groq', $('#claveGroq').value.trim());
+  localStorage.setItem('troco.clave.claude', $('#claveClaude').value.trim());
+  if ($('#notionToken').value.trim()) notion.guardar($('#notionToken').value, $('#notionPagina').value);
   const nueva = $('#clave').value.trim();
   if (nueva !== clave()) {
     localStorage.setItem(KEY_CLAVE, nueva);
@@ -791,6 +856,8 @@ $('#form').addEventListener('submit', (e) => {
     personalidad: $('#personalidad').value.trim() || DEFAULTS.personalidad,
     voz: $('#voz').value,
     motor: $('#motor').value,
+    modeloClaude: $('#modeloClaude').value,
+    respaldoDiario: $('#respaldoDiario').checked,
     vozSistema: $('#vozSistema').value,
     tonoVoz: +$('#tonoVoz').value,
     velocidadVoz: +$('#velocidadVoz').value,
@@ -833,11 +900,99 @@ $('#borrarMemoria').addEventListener('click', () => {
 });
 
 function mostrarMotor() {
-  const g = $('#motor').value === 'gemini';
-  document.querySelectorAll('.solo-gemini').forEach((e) => (e.hidden = !g));
-  document.querySelectorAll('.solo-gratis').forEach((e) => (e.hidden = g));
+  const m = $('#motor').value;
+  document.querySelectorAll('.solo-gemini').forEach((e) => (e.hidden = m !== 'gemini'));
+  document.querySelectorAll('.solo-gratis').forEach((e) => (e.hidden = m !== 'gratis'));
+  document.querySelectorAll('.solo-claude').forEach((e) => (e.hidden = m !== 'claude'));
+  document.querySelectorAll('.voz-sistema').forEach((e) => (e.hidden = m === 'gemini'));
 }
 $('#motor').addEventListener('change', mostrarMotor);
+
+// ---------- Ajustes de conexiones ----------
+$('#probarClaude').addEventListener('click', async () => {
+  const out = $('#resultadoClaude');
+  out.textContent = 'Probando…';
+  try {
+    await probarClaude($('#claveClaude').value.trim(), $('#modeloClaude').value);
+    out.textContent = '✔ Funciona. Recuerda tocar Guardar.';
+  } catch (e) {
+    out.textContent = '✖ ' + (e.status === 401 ? 'Clave no válida.' : e.message);
+  }
+});
+$('#tgConectar').addEventListener('click', async () => {
+  const out = $('#tgEstado');
+  const token = $('#tgToken').value.trim();
+  out.textContent = 'Buscando tu chat…';
+  try {
+    const { chat, nombre } = await telegram.detectarChat(token);
+    telegram.guardar(token, chat, $('#tgAlertas').checked);
+    const r = await telegram.enviar(`👋 Hola${nombre ? ' ' + nombre : ''}, soy ${ajustes.nombre}. Desde ahora te aviso por aquí.`);
+    out.textContent = r.ok ? '✔ Conectado. Te llegó un mensaje de prueba a Telegram.' : '✖ ' + r.error;
+  } catch (e) {
+    out.textContent = '✖ ' + e.message;
+  }
+});
+$('#tgAlertas').addEventListener('change', () => {
+  const c = telegram.config();
+  if (c.token) telegram.guardar(c.token, c.chat, $('#tgAlertas').checked);
+});
+$('#notionProbar').addEventListener('click', async () => {
+  const out = $('#notionEstado');
+  notion.guardar($('#notionToken').value, $('#notionPagina').value);
+  out.textContent = 'Probando…';
+  try {
+    await notion.guardarNota(`${ajustes.nombre} ya está conectado a tu Notion 🎉`);
+    out.textContent = '✔ Funciona. Mira tu página «Troco» en Notion.';
+  } catch (e) {
+    out.textContent = '✖ ' + e.message;
+  }
+});
+$('#googleConectar').addEventListener('click', async () => {
+  const out = $('#googleEstado');
+  out.textContent = 'Abriendo Google…';
+  try {
+    await google.token();
+    out.textContent = '✔ Conectado. Ya puedes preguntarme por tus correos y tu agenda.';
+  } catch (e) {
+    out.textContent = '✖ ' + e.message;
+  }
+});
+$('#driveRespaldar').addEventListener('click', async () => {
+  const out = $('#googleEstado');
+  out.textContent = 'Guardando en Drive…';
+  try {
+    await google.respaldar(memoria.exportar());
+    out.textContent = '✔ Copia guardada en Drive: «Troco - memoria.json».';
+  } catch (e) {
+    out.textContent = '✖ ' + e.message;
+  }
+});
+$('#driveRestaurar').addEventListener('click', async () => {
+  const out = $('#googleEstado');
+  if (!confirm('¿Reemplazar la memoria de esta tablet con la copia de Drive?')) return;
+  try {
+    memoria.importar(await google.restaurar());
+    pintarMemoria();
+    out.textContent = '✔ Memoria restaurada desde Drive.';
+  } catch (e) {
+    out.textContent = '✖ ' + e.message;
+  }
+});
+
+// Copia diaria en Drive (si está activada y conectada).
+setTimeout(async () => {
+  const ultimo = +localStorage.getItem('troco.drive.ultimo') || 0;
+  if (ajustes.respaldoDiario && google.conectado() && google.disponible() && Date.now() - ultimo > 20 * 3600000) {
+    try {
+      await google.respaldar(memoria.exportar());
+    } catch {}
+  }
+}, 15000);
+// La app de Android necesita saber de Telegram para avisar con Troco cerrado.
+{
+  const c = telegram.config();
+  if (c.token && c.chat) telegram.guardar(c.token, c.chat, c.alertas !== false);
+}
 
 
 // Primera vez: una pista.

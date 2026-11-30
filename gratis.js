@@ -2,6 +2,7 @@
 // Oído: reconocimiento de voz de Chrome · Cerebro: Groq (clave gratis, API compatible con OpenAI)
 // · Voz: la voz del sistema de la tablet. Misma interfaz que SesionLive, así app.js no cambia.
 import { Reconocimiento, sintesis, Frase } from './nativo.js';
+import { pedirClaude } from './claude.js';
 const GROQ = 'https://api.groq.com/openai/v1';
 const PREFERIDOS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.1-8b-instant'];
 const claveGroq = () => localStorage.getItem('troco.clave.groq') || '';
@@ -39,8 +40,14 @@ function aOpenAI(decl) {
 }
 
 export async function pedirLLM(messages, tools) {
+  let aj = {};
+  try {
+    aj = JSON.parse(localStorage.getItem('troco.ajustes.v1') || '{}');
+  } catch {}
+  if (aj.motor === 'claude') return pedirClaude(messages, tools, aj.modeloClaude || 'claude-opus-5-5');
   if (!claveGroq()) throw new Error('Falta la clave gratis de Groq: ponla en ⚙.');
   if (!modeloGroq) await elegirModeloGroq();
+  messages = messages.map(({ _claude, ...m }) => m); // Groq no conoce lo propio de Claude
   const body = { model: modeloGroq, messages, temperature: 0.7, max_tokens: 400 };
   if (tools?.length) body.tools = tools;
   let ultimoError;
@@ -78,11 +85,14 @@ export function vocesDelSistema() {
 }
 
 // Las voces de Google en español de EE. UU. suelen ser las más naturales en Android.
+// Voces masculinas de Google en español (código interno de Android), en orden de preferencia.
+const MASCULINAS = ['es-us-x-esd-network', 'es-us-x-esd-local', 'es-es-x-eed-network', 'es-es-x-eed-local', 'es-es-x-eea-network'];
 export function elegirVoz(nombre) {
   const voces = vocesDelSistema();
   const buena = (v) => /google|natural|neural|online/i.test(v.name);
   return (
     voces.find((v) => v.name === nombre) ||
+    MASCULINAS.map((m) => voces.find((v) => v.name === m)).find(Boolean) ||
     voces.find((v) => /es[-_]US/i.test(v.lang) && buena(v)) ||
     voces.find((v) => /es[-_]US/i.test(v.lang)) ||
     voces.find((v) => /es[-_](CO|MX|419)/i.test(v.lang)) ||
@@ -199,7 +209,7 @@ export class SesionGratis {
         const msg = await pedirLLM([{ role: 'system', content: this.instrucciones }, ...this.historial], this.tools);
         if (!this.activa) return;
         if (msg.tool_calls?.length) {
-          this.historial.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls });
+          this.historial.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls, _claude: msg._claude });
           for (const tc of msg.tool_calls) {
             let args = {};
             try {
@@ -217,7 +227,7 @@ export class SesionGratis {
           continue;
         }
         respuesta = (msg.content || '').trim();
-        this.historial.push({ role: 'assistant', content: respuesta });
+        this.historial.push({ role: 'assistant', content: respuesta, _claude: msg._claude });
         break;
       }
       this.pensando = false;

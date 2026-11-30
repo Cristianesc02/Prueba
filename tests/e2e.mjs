@@ -454,6 +454,89 @@ await p6.waitForSelector('.panel .bloque', { timeout: 5000 });
 check('festivos en pantalla', (await p6.textContent('.panel')).includes('Navidad'));
 if (SHOTS) await p6.screenshot({ path: `${SHOTS}/11-festivos.png` });
 
+
+// ===== Claude como cerebro + recordatorio semanal + alarma del sistema + Telegram =====
+const p7 = await ctx.newPage();
+p7.on('pageerror', (e) => errores.push('claude: ' + e.message));
+await p7.addInitScript(() => {
+  if (!sessionStorage.getItem('iniciado')) {
+    sessionStorage.setItem('iniciado', '1');
+    localStorage.clear();
+    localStorage.setItem('troco.clave.claude', 'sk-ant-prueba');
+    localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false, motor: 'claude', v2: true }));
+    localStorage.setItem('troco.telegram', JSON.stringify({ token: '1:abc', chat: '42', alertas: true }));
+  }
+  window.__alarmas = [];
+  window.__pedidosClaude = [];
+  let n = 0;
+  const emitir = (o, ms = 30) => setTimeout(() => window.__trocoNativo?.(o), ms);
+  // Puente nativo simulado: oído, voz y alarmas de Android.
+  window.TrocoNativo = {
+    escuchar(id) {
+      emitir({ tipo: 'oido', id, evento: 'start' });
+      if (++n === 1) {
+        emitir({ tipo: 'oido', id, evento: 'final', dato: 'recuérdame todos los lunes a las 9 la reunión de equipo' }, 150);
+        emitir({ tipo: 'oido', id, evento: 'end' }, 200);
+      }
+    },
+    dejarDeEscuchar() {},
+    voces: () => '[]',
+    hablar(id) {
+      emitir({ tipo: 'voz', id, evento: 'end' }, 50);
+    },
+    callar() {},
+    programarAlarma: (...a) => window.__alarmas.push(a),
+    cancelarAlarma() {},
+    configurarTelegram() {},
+  };
+});
+// SDK de Anthropic simulado (mismo uso: new Anthropic(...).beta.messages.create).
+await p7.route('https://esm.sh/@anthropic-ai/sdk@1.11.0', (r) =>
+  r.fulfill({
+    contentType: 'text/javascript',
+    body: `export default class Anthropic {
+      constructor(o) { this.o = o; this.beta = { messages: { create: async (req) => {
+        window.__pedidosClaude.push(req);
+        const ultimo = req.messages[req.messages.length - 1];
+        const conResultado = Array.isArray(ultimo.content) && ultimo.content.some((b) => b.type === 'tool_result');
+        if (!conResultado) return { stop_reason: 'tool_use', content: [
+          { type: 'thinking', thinking: '', signature: 'x' },
+          { type: 'tool_use', id: 'tu1', name: 'recordatorio', input: { texto: 'Reunión de equipo', dias: ['lunes'], hora: '09:00' } } ] };
+        return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Listo, todos los lunes a las 9 te aviso.' }] };
+      } } };
+      }
+    }`,
+  }),
+);
+const telegramas = [];
+await p7.route('https://api.telegram.org/**', (r) => {
+  telegramas.push(r.request().postData());
+  r.fulfill({ json: { ok: true } });
+});
+await p7.goto(URL_APP);
+await p7.click('#escena', { position: { x: 640, y: 400 } });
+await p7.waitForFunction(() => window.__pedidosClaude.length >= 2, null, { timeout: 10000 });
+const pc = await p7.evaluate(() => window.__pedidosClaude);
+check('Claude: usa el modelo por defecto y las acciones', pc[0].model === 'claude-opus-5-5' && pc[0].tools.some((t) => t.name === 'recordatorio') && pc[0].system.includes('colombiano'));
+check('Claude: devuelve su razonamiento intacto junto al resultado', pc[1].messages.some((m) => m.role === 'assistant' && m.content[0].type === 'thinking'));
+const al = await p7.evaluate(() => window.__alarmas);
+const dia = new Date(al[0]?.[1]);
+check('recordatorio semanal programado como alarma del sistema (lunes 9:00)', al.length === 1 && dia.getDay() === 1 && dia.getHours() === 9 && JSON.parse(al[0][4]).dias[0] === 1, JSON.stringify(al));
+await p7.waitForSelector('#relojes .reloj');
+check('el recordatorio repetido se ve con 🔁', (await p7.textContent('#relojes')).includes('🔁'));
+// Que suene ya (simulado) y avise por Telegram.
+await p7.evaluate(() => {
+  const t = JSON.parse(localStorage.getItem('troco.timers.v2'));
+  t.lista[0].fin = Date.now() - 500;
+  localStorage.setItem('troco.timers.v2', JSON.stringify(t));
+});
+await p7.reload();
+await p7.waitForSelector('.alarma', { timeout: 5000 });
+await p7.waitForTimeout(500);
+check('al sonar avisa por Telegram', telegramas.some((b) => new URLSearchParams(b).get('text').includes('Reunión de equipo')), JSON.stringify(telegramas));
+const t2 = await p7.evaluate(() => JSON.parse(localStorage.getItem('troco.timers.v2')).lista[0]);
+check('después de sonar se reprograma para el próximo lunes', t2 && new Date(t2.fin).getDay() === 1 && t2.fin > Date.now());
+
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
 
 await browser.close();

@@ -103,6 +103,34 @@ export const DECLARACIONES = {
     description: 'Activa (o desactiva con minutos=0) recordatorios de pausa activa: agua, estirarse, descansar la vista.',
     parameters: { type: 'OBJECT', properties: { minutos: { type: 'INTEGER', description: 'Cada cuántos minutos (por defecto 50). 0 para apagarlas.' } } },
   },
+  enviar_telegram: {
+    description: 'Le manda un mensaje al celular de Cristian por Telegram ("mándame esto al celular", "envíame la lista").',
+    parameters: { type: 'OBJECT', properties: { texto: S('El mensaje.') }, required: ['texto'] },
+  },
+  notion: {
+    description: 'Guarda una nota o tarea en el Notion de Cristian ("guárdalo en Notion").',
+    parameters: { type: 'OBJECT', properties: { texto: S('El contenido.'), tipo: S('nota o tarea', { enum: ['nota', 'tarea'] }) }, required: ['texto'] },
+  },
+  gmail: {
+    description: 'Revisa los correos no leídos de Gmail (remitente, asunto y un resumen). Solo lectura.',
+    parameters: { type: 'OBJECT', properties: { cantidad: { type: 'INTEGER', description: 'Cuántos (por defecto 5).' } } },
+  },
+  calendario: {
+    description: 'Muestra los eventos de Google Calendar de hoy o de los próximos días.',
+    parameters: { type: 'OBJECT', properties: { dias: { type: 'INTEGER', description: '1 = hoy, 7 = la semana.' } } },
+  },
+  crear_evento: {
+    description: 'Crea un evento en Google Calendar. Confirma con Cristian título, fecha y hora antes de crearlo.',
+    parameters: {
+      type: 'OBJECT',
+      properties: { titulo: S('Título.'), fecha: S('AAAA-MM-DD.'), hora: S('HH:MM (24 h).'), duracion_min: { type: 'INTEGER', description: 'Duración en minutos (60 por defecto).' }, descripcion: S('Detalle opcional.') },
+      required: ['titulo', 'fecha', 'hora'],
+    },
+  },
+  respaldo_drive: {
+    description: 'Guarda una copia de toda la memoria (notas, tareas, datos) en Google Drive.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
   festivos: {
     description: 'Próximos días festivos (por defecto de Colombia). Úsalo con "cuándo es el próximo festivo", "hay puente".',
     parameters: { type: 'OBJECT', properties: { pais: S('Código del país, CO por defecto.'), cantidad: { type: 'INTEGER', description: 'Cuántos mostrar (por defecto 3).' } } },
@@ -172,6 +200,12 @@ export function crearAcciones(permisos, app) {
     pausas_activas: ({ minutos = 50 }) => app.pausasActivas(minutos),
     tasa_cambio: (args) => app.tasaCambio(args),
     festivos: (args) => app.festivos(args),
+    enviar_telegram: ({ texto }) => app.enviarTelegram(texto),
+    notion: ({ texto, tipo }) => app.guardarEnNotion(texto, tipo),
+    gmail: ({ cantidad }) => app.gmail(cantidad),
+    calendario: ({ dias }) => app.calendario(dias),
+    crear_evento: (args) => app.crearEvento(args),
+    respaldo_drive: () => app.respaldoDrive(),
     mostrar_notas: ({ tipo = 'notas', consulta = '' }) => app.mostrarNotas(tipo, consulta),
     mostrar_hora: () => app.mostrarHora(),
     clima: ({ ciudad }) => app.clima(ciudad),

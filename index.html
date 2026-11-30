@@ -46,9 +46,19 @@
         <label>Cerebro
           <select id="motor">
             <option value="gratis">Groq (gratis, sin tarjeta)</option>
+            <option value="claude">Claude (de pago por uso, tu clave)</option>
             <option value="gemini">Gemini Live (necesita clave)</option>
           </select>
         </label>
+        <div class="solo-claude" hidden>
+          <label>Clave de Claude
+            <input id="claveClaude" type="password" autocomplete="off" placeholder="sk-ant-…">
+          </label>
+          <p class="ayuda">Créala en <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> (necesita saldo prepagado; se cobra por uso). La suscripción de claude.ai no sirve para esto. Se guarda solo en esta tablet.</p>
+          <label>Modelo <select id="modeloClaude"></select></label>
+          <button type="button" id="probarClaude">Probar conexión</button>
+          <p id="resultadoClaude" class="ayuda"></p>
+        </div>
         <div class="solo-gratis">
         <label>Clave gratis de Groq
           <input id="claveGroq" type="password" autocomplete="off" placeholder="gsk_…">
@@ -71,6 +81,42 @@
         </div>
       </section>
 
+      <section>
+        <h2>Avisos al celular (Telegram)</h2>
+        <p class="ayuda">Troco te escribe por Telegram cuando suena una alarma (también con la app cerrada) o cuando le pides «mándame esto al celular».<br>
+        1. En Telegram busca <b>@BotFather</b> → escribe <b>/newbot</b> → ponle nombre (ej. «Troco de Cristian») → copia el token que te da.<br>
+        2. Abre tu bot nuevo y escríbele <b>/start</b>.<br>
+        3. Pega el token aquí y toca <b>Conectar</b>.</p>
+        <label>Token del bot <input id="tgToken" type="password" autocomplete="off" placeholder="123456:ABC…"></label>
+        <label class="fila"><input id="tgAlertas" type="checkbox" checked> Avisarme por Telegram cuando suene una alarma</label>
+        <button type="button" id="tgConectar">Conectar y enviar mensaje de prueba</button>
+        <p id="tgEstado" class="ayuda"></p>
+      </section>
+
+      <section>
+        <h2>Google (Gmail, Calendar, Drive)</h2>
+        <p class="ayuda">Lee tus correos sin leer, tu agenda, crea eventos y guarda una copia de la memoria en tu Drive. Funciona en la app de Android, después de la configuración única de la guía (README → «Conectar Google»).</p>
+        <button type="button" id="googleConectar">Conectar mi cuenta de Google</button>
+        <div class="botones">
+          <button type="button" id="driveRespaldar">☁️ Copia en Drive ahora</button>
+          <button type="button" id="driveRestaurar">Restaurar desde Drive</button>
+        </div>
+        <label class="fila"><input id="respaldoDiario" type="checkbox"> Copia automática en Drive una vez al día</label>
+        <p id="googleEstado" class="ayuda"></p>
+      </section>
+
+      <section>
+        <h2>Notion</h2>
+        <p class="ayuda">Guarda notas y tareas en tu Notion («guárdalo en Notion»). Solo en la app de Android.<br>
+        1. Entra a <a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener">notion.so → Integraciones</a> → <b>Nueva integración</b> → copia el «secreto».<br>
+        2. Crea una página llamada «Troco» → menú <b>···</b> → <b>Conexiones</b> → agrega tu integración.<br>
+        3. Copia el link de esa página y pégalo abajo.</p>
+        <label>Secreto de la integración <input id="notionToken" type="password" autocomplete="off" placeholder="ntn_…"></label>
+        <label>Link de la página «Troco» <input id="notionPagina" placeholder="https://www.notion.so/…"></label>
+        <button type="button" id="notionProbar">Guardar y probar</button>
+        <p id="notionEstado" class="ayuda"></p>
+      </section>
+
       <section id="seccionApp">
         <h2>App de Android</h2>
         <p class="ayuda">Con la app, Troco te escucha sin tocarlo, habla sin pedir un toque, no hace “bip” y puedes elegir entre todas las voces de la tablet (también masculinas).</p>
@@ -80,7 +126,7 @@
       <section>
         <h2>Personaje</h2>
         <label>Nombre <input id="nombre"></label>
-        <div class="solo-gratis">
+        <div class="voz-sistema">
           <label>Voz <select id="vozSistema"></select></label>
           <label class="fila">Tono (más grave ←→ más agudo) <input id="tonoVoz" type="range" min="0.5" max="1.5" step="0.05"></label>
           <label class="fila">Velocidad <input id="velocidadVoz" type="range" min="0.7" max="1.4" step="0.05"></label>
