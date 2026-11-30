@@ -58,6 +58,7 @@ const ESTILO = {
   trabajo: { icono: '⏱', titulo: 'Midiendo tiempo', destino: '#trabajo' },
   telegram: { icono: '📨', titulo: 'Enviado a Telegram', destino: null },
   musica: { icono: '🎵', titulo: 'Poniendo música', destino: null },
+  hoja: { icono: '📊', titulo: 'Google Sheets', destino: null },
   notion: { icono: '📓', titulo: 'Guardado en Notion', destino: null },
   evento: { icono: '📅', titulo: 'Evento agendado', destino: null },
   drive: { icono: '☁️', titulo: 'Google Drive', destino: null },

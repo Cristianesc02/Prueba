@@ -3,10 +3,15 @@
 // · Voz: la voz del sistema de la tablet. Misma interfaz que SesionLive, así app.js no cambia.
 import { Reconocimiento, sintesis, Frase } from './nativo.js';
 import { pedirClaude } from './claude.js';
+import { accionesPara } from './tools.js';
 const GROQ = 'https://api.groq.com/openai/v1';
-const PREFERIDOS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.1-8b-instant'];
+const PREFERIDOS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'openai/gpt-oss-20b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'llama-3.1-8b-instant'];
 const claveGroq = () => localStorage.getItem('troco.clave.groq') || '';
 let modeloGroq = null;
+let modelosGroq = []; // en orden de preferencia
+const enPausa = new Map(); // modelo → hasta cuándo no usarlo (se llenó su cupo)
+
+const sinTildes = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zñ0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 export function errorGroq(status, msg = '') {
   if (status === 401 || /invalid api key/i.test(msg)) return 'La clave de Groq no es válida. Revísala en ⚙.';
@@ -20,9 +25,17 @@ export async function elegirModeloGroq(clave = claveGroq()) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(errorGroq(r.status, j.error?.message));
   const ids = (j.data || []).map((m) => m.id);
-  modeloGroq = PREFERIDOS.find((m) => ids.includes(m)) || ids.find((m) => /llama|gpt-oss|qwen/.test(m) && !/guard|whisper|tts|prompt/.test(m)) || null;
+  const extra = ids.filter((m) => /llama|gpt-oss|qwen|kimi/.test(m) && !/guard|whisper|tts|prompt|compound/.test(m) && !PREFERIDOS.includes(m));
+  modelosGroq = [...PREFERIDOS.filter((m) => ids.includes(m)), ...extra];
+  modeloGroq = modelosGroq[0] || null;
   if (!modeloGroq) throw new Error('Tu clave de Groq no tiene modelos de chat.');
   return modeloGroq;
+}
+
+// Cada modelo de Groq tiene su propio cupo gratis: si uno se llena, se usa el siguiente.
+function modeloDisponible() {
+  const ahora = Date.now();
+  return modelosGroq.find((m) => !(enPausa.get(m) > ahora)) || null;
 }
 
 // Convierte las declaraciones estilo Gemini (tipos en mayúscula) al formato OpenAI.
@@ -48,10 +61,17 @@ export async function pedirLLM(messages, tools) {
   if (!claveGroq()) throw new Error('Falta la clave gratis de Groq: ponla en ⚙.');
   if (!modeloGroq) await elegirModeloGroq();
   messages = messages.map(({ _claude, ...m }) => m); // Groq no conoce lo propio de Claude
-  const body = { model: modeloGroq, messages, temperature: 0.7, max_tokens: 400 };
-  if (tools?.length) body.tools = tools;
   let ultimoError;
-  for (let intento = 0; intento < 3; intento++) {
+  for (let intento = 0; intento < 6; intento++) {
+    const modelo = modeloDisponible();
+    if (!modelo) {
+      // Todos llenos: se espera un poco (el cupo por minuto se libera solo).
+      await new Promise((res) => setTimeout(res, 8000));
+      enPausa.clear();
+      continue;
+    }
+    const body = { model: modelo, messages, temperature: 0.6, max_tokens: 400 };
+    if (tools?.length) body.tools = tools;
     try {
       const r = await fetch(`${GROQ}/chat/completions`, {
         method: 'POST',
@@ -60,7 +80,21 @@ export async function pedirLLM(messages, tools) {
       });
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) throw Object.assign(new Error(errorGroq(401)), { final: true });
+      if (r.status === 429 || r.status === 413) {
+        // Se llenó el cupo de este modelo: por minuto (≈1 min) o del día (varias horas).
+        const delDia = /per day|TPD|RPD|daily/i.test(j.error?.message || '');
+        enPausa.set(modelo, Date.now() + (delDia ? 3 * 3600000 : 65000));
+        ultimoError = new Error(errorGroq(429));
+        continue;
+      }
+      if (r.status === 400 && /tool|function/i.test(j.error?.message || '')) {
+        // El modelo armó mal la acción: se reintenta (a veces con otro modelo).
+        enPausa.set(modelo, Date.now() + 20000);
+        ultimoError = new Error(j.error?.message);
+        continue;
+      }
       if (!r.ok) throw new Error(errorGroq(r.status, j.error?.message));
+      modeloGroq = modelo;
       return j.choices[0].message;
     } catch (e) {
       ultimoError = e;
@@ -68,7 +102,7 @@ export async function pedirLLM(messages, tools) {
       await new Promise((res) => setTimeout(res, 1200 * (intento + 1)));
     }
   }
-  throw new Error(ultimoError.final ? ultimoError.message : 'Groq no respondió (' + ultimoError.message + '). Revisa el internet.');
+  throw new Error(ultimoError?.final ? ultimoError.message : 'Groq está saturado ahora mismo. Intenta en un minuto, parce.');
 }
 
 export async function resumirGratis(transcripcion) {
@@ -201,12 +235,16 @@ export class SesionGratis {
     this.on.estado('pensando');
     this.on.trabajando?.('');
     this.historial.push({ role: 'user', content: texto });
-    this.historial = this.historial.slice(-24);
+    this.historial = this.historial.slice(-16);
     while (this.historial.length && this.historial[0].role !== 'user') this.historial.shift();
+    // Solo las acciones relacionadas con lo que dijo (y con lo anterior, por si dice "sí, hazlo").
+    const previos = this.historial.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
+    const tools = aOpenAI(accionesPara(previos, this.herramientas));
+    this.nuevoTurno?.();
     try {
       let respuesta = '';
       for (let vuelta = 0; vuelta < 4; vuelta++) {
-        const msg = await pedirLLM([{ role: 'system', content: this.instrucciones }, ...this.historial], this.tools);
+        const msg = await pedirLLM([{ role: 'system', content: this.instrucciones }, ...this.historial], tools);
         if (!this.activa) return;
         if (msg.tool_calls?.length) {
           this.historial.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls, _claude: msg._claude });
@@ -233,6 +271,13 @@ export class SesionGratis {
       this.pensando = false;
       this.on.trabajando?.(null);
       if (respuesta) await this.#decir(respuesta);
+      // Si le hablaron encima con algo más que "para/espera", se atiende de una.
+      const nuevo = this.interrupcion;
+      this.interrupcion = null;
+      if (nuevo && !/^(para|espera|callate|silencio|stop|basta|ya|ok|listo|troco|oye)( (para|ya|troco))?$/.test(sinTildes(nuevo))) {
+        this.on.tuTexto(' ' + nuevo);
+        return this.#responder(nuevo);
+      }
     } catch (e) {
       this.pensando = false;
       this.on.trabajando?.(null);
@@ -243,6 +288,48 @@ export class SesionGratis {
     this.#escuchar();
   }
 
+  // Mientras habla sigue escuchando: si le hablas encima, se calla.
+  #escucharEncima(dicho) {
+    const R = Reconocimiento();
+    if (!R) return () => {};
+    let activo = true;
+    const palabrasDichas = new Set(sinTildes(dicho).split(' '));
+    const arrancar = () => {
+      if (!activo || !this.hablando) return;
+      const rec = new R();
+      this.recEncima = rec;
+      rec.lang = 'es-CO';
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.onresult = (e) => {
+        const oido = [...e.results].map((r) => r[0].transcript).join(' ');
+        const palabras = sinTildes(oido).split(' ').filter((p) => p.length > 2);
+        const nuevas = palabras.filter((p) => !palabrasDichas.has(p)); // lo que no es su propia voz (eco)
+        const orden = /\b(para|espera|callate|silencio|stop|basta|troco|oye)\b/.test(sinTildes(oido));
+        if (orden || nuevas.length >= 3) {
+          activo = false;
+          this.interrupcion = oido.trim();
+          try {
+            rec.abort();
+          } catch {}
+          this.callar();
+        }
+      };
+      rec.onend = () => activo && this.hablando && setTimeout(arrancar, 150);
+      rec.onerror = () => {};
+      try {
+        rec.start();
+      } catch {}
+    };
+    setTimeout(arrancar, 300);
+    return () => {
+      activo = false;
+      try {
+        this.recEncima?.abort();
+      } catch {}
+    };
+  }
+
   #decir(texto) {
     const limpio = texto.replace(/[*_#`>]+/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1').replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').trim();
     const frases = limpio.match(/[^.!?¿¡]+[.!?]*|[¿¡][^?!]+[?!]/g) || [limpio];
@@ -250,10 +337,12 @@ export class SesionGratis {
     this.hablando = true;
     this.on.estado('hablando');
     this.on.suTexto(limpio);
+    const dejarDeEscucharEncima = this.escucharEncima === false ? () => {} : this.#escucharEncima(limpio);
     return new Promise((resolve) => {
       let pendientes = 0;
       const fin = () => {
         if (--pendientes <= 0) {
+          dejarDeEscucharEncima();
           this.hablando = false;
           this.ultimaActividad = Date.now();
           this.on.estado('escuchando');

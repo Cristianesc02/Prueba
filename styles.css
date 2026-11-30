@@ -231,3 +231,21 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 #cara .escena .pelota { fill: #ffb347; filter: drop-shadow(0 0 8px #ffb347); }
 #cara .escena .lucecita { fill: #fff6a0; filter: drop-shadow(0 0 10px #fff27a) drop-shadow(0 0 4px #fff); }
 #cara .escena .bloque-lego { filter: drop-shadow(0 2px 4px #0008); }
+
+.tabla { border-collapse: collapse; font-size: 16px; width: 100%; }
+.tabla th, .tabla td { border-bottom: 1px solid var(--borde); padding: 6px 10px; text-align: left; white-space: nowrap; }
+.tabla th { color: var(--ojo); }
+
+/* Objetos con los que trabaja */
+#cara .prop { font-size: 46px; text-anchor: middle; dominant-baseline: middle; transform-box: fill-box; transform-origin: center; filter: drop-shadow(0 4px 8px #000a); }
+#cara .prop-lupa { animation: lupa 1.8s ease-in-out infinite; }
+@keyframes lupa { 0%, 100% { transform: translateX(-90px) rotate(-10deg); } 50% { transform: translateX(90px) rotate(10deg); } }
+#cara .prop-lapiz { animation: lapiz .5s ease-in-out infinite; }
+@keyframes lapiz { 0%, 100% { transform: translate(0, 0) rotate(0); } 25% { transform: translate(8px, 3px) rotate(8deg); } 75% { transform: translate(-6px, -2px) rotate(-6deg); } }
+#cara .prop-reloj { animation: reloj .25s ease-in-out infinite; }
+@keyframes reloj { 50% { transform: rotate(12deg) scale(1.05); } }
+#cara .prop-envio { animation: envio 1.4s ease-in infinite; }
+@keyframes envio { 0% { transform: translate(0, 0); opacity: 1; } 100% { transform: translate(60px, -120px) scale(.6); opacity: 0; } }
+#cara .audifonos path { fill: none; stroke: var(--ojo); stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 0 8px var(--ojo)); }
+#cara .audifonos rect { fill: var(--ojo); filter: drop-shadow(0 0 8px var(--ojo)); }
+#cara .audifonos { animation: fundido .4s; }

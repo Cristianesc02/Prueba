@@ -19,12 +19,12 @@ En la tablet abre `https://cristianesc02.github.io/Prueba/troco.apk` (o ⚙ → 
 Google exige que el dueño de la cuenta registre la app. No pide tarjeta.
 
 1. Entra a [console.cloud.google.com](https://console.cloud.google.com) con tu cuenta → arriba, **Seleccionar proyecto → Proyecto nuevo** → nombre `Troco` → Crear.
-2. Menú → **APIs y servicios → Biblioteca**: busca y **habilita** `Gmail API`, `Google Calendar API` y `Google Drive API`.
+2. Menú → **APIs y servicios → Biblioteca**: busca y **habilita** `Gmail API`, `Google Calendar API`, `Google Drive API` y `Google Sheets API`.
 3. Menú → **Google Auth Platform** (o «Pantalla de consentimiento de OAuth») → **Comenzar**: nombre `Troco`, tu correo, público **Externo** → Crear. En **Público → Usuarios de prueba** agrega tu propio correo.
 4. **Clientes → Crear cliente → Android**: nombre del paquete `co.troco.app`, huella SHA-1 `FC:1E:5A:FD:BF:D7:04:10:D5:8D:C1:78:7A:C3:AA:22:2E:92:4D:3E` → Crear.
 5. En la tablet: Troco → ⚙ → **Conectar mi cuenta de Google** → elige tu cuenta. Saldrá «Google no verificó esta app»: toca **Continuar** (la app es tuya) y acepta los permisos.
 
-Después: «¿tengo correos nuevos?», «¿qué tengo hoy en el calendario?», «agéndame reunión con Juan el jueves a las 10», «haz una copia en Drive».
+Después: «¿tengo correos nuevos?», «¿qué tengo hoy en el calendario?», «agéndame reunión con Juan el jueves a las 10», «haz una copia en Drive», «¿qué dice mi hoja de Gastos?», «agrega a la hoja Gastos: almuerzo, 25000».
 
 ## Usarlo
 

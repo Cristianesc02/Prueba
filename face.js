@@ -215,6 +215,7 @@ export class Cara {
   // ---------- Qué está haciendo (ícono sobre la cabeza + ojos que leen) ----------
   haciendo(nombre) {
     this.svg.querySelector('.icono-trabajo')?.remove();
+    this.svg.querySelectorAll('.prop').forEach((e) => e.remove());
     this.svg.classList.remove('con-icono');
     if (nombre == null) {
       this.leyendo = false;
@@ -236,6 +237,34 @@ export class Cara {
     t.textContent = ic;
     this.svg.appendChild(t);
     this.svg.classList.add('con-icono');
+    // Un objeto con el que "trabaja": lupa que pasa por los ojos, lápiz que escribe, reloj que tiembla.
+    const PROP = [
+      [/buscar|gmail|festivos|sheets|clima|tareas|notas|informe|calendario|tasa/, '🔍', 'prop-lupa', 200, 140],
+      [/guardar_nota|agregar_tarea|recordar_dato|notion|crear_evento|completar/, '✏️', 'prop-lapiz', 300, 250],
+      [/recordatorio|temporizador|modo_enfoque|pausas/, '⏰', 'prop-reloj', 320, 200],
+      [/enviar_telegram|respaldo_drive/, '📤', 'prop-envio', 320, 220],
+    ].find(([re]) => re.test(nombre));
+    if (PROP) {
+      const p = document.createElementNS(NS, 'text');
+      p.setAttribute('x', PROP[3]);
+      p.setAttribute('y', PROP[4]);
+      p.setAttribute('class', 'prop ' + PROP[2]);
+      p.textContent = PROP[1];
+      this.svg.appendChild(p);
+    }
+  }
+
+  // Audífonos mientras pone música.
+  audifonos(ms = 9000) {
+    this.svg.querySelector('.audifonos')?.remove();
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'audifonos');
+    g.innerHTML = '<path d="M62 150 C62 20 338 20 338 150" /><rect x="44" y="122" width="34" height="62" rx="14" /><rect x="322" y="122" width="34" height="62" rx="14" />';
+    this.svg.appendChild(g);
+    this.simbolo('♪', 330, 100);
+    setTimeout(() => this.simbolo('♫', 70, 100), 500);
+    clearTimeout(this._aud);
+    this._aud = setTimeout(() => g.remove(), ms);
   }
 
   // Mira hacia un punto de la pantalla (p. ej. la tarjeta que acaba de salir) por un momento.
@@ -354,20 +383,22 @@ export class Cara {
     const sig = () =>
       setTimeout(() => {
         const juegos = ['pelota', 'perseguir', 'torre'];
-        if (!this.temporal && !document.hidden && (this.base === 'durmiendo' || this.base === 'escuchando') && Math.random() < 0.3) {
+        // Juegos solo cuando está dormido/aburrido, no mientras conversan.
+        if (!this.temporal && !document.hidden && this.base === 'durmiendo' && Math.random() < 0.3) {
           // Aburrido: se pone a jugar.
           this.#escena(juegos[Math.floor(Math.random() * juegos.length)]);
         } else if (!this.temporal && !document.hidden) {
           if (this.base === 'durmiendo') {
             const nombres = Object.keys(Cara.RUTINAS);
             this.#jugar(Cara.RUTINAS[nombres[Math.floor(Math.random() * nombres.length)]]);
-          } else if (this.base === 'escuchando' && Math.random() < 0.6) {
-            const nombres = Object.keys(Cara.DESPIERTO);
-            this.#jugar(Cara.DESPIERTO[nombres[Math.floor(Math.random() * nombres.length)]], true);
+          } else if (this.base === 'escuchando' && Math.random() < 0.2) {
+            // Conversando: solo gestos suaves y de vez en cuando.
+            const suaves = ['mirar', 'parpadeoDoble'];
+            this.#jugar(Cara.DESPIERTO[suaves[Math.floor(Math.random() * suaves.length)]], true);
           }
         }
         sig();
-      }, 6000 + Math.random() * 9000);
+      }, 12000 + Math.random() * 13000);
     sig();
   }
 

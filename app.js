@@ -1,7 +1,7 @@
 import { DEFAULTS, VOCES } from './config.js';
 import { Cara } from './face.js';
 import { memoria } from './memory.js';
-import { crearAcciones, DECLARACIONES } from './tools.js';
+import { crearAcciones, DECLARACIONES, accionesPara } from './tools.js';
 import { SesionLive, listarModelos, elegirModeloVoz, elegirModeloTexto, resumir, traducirError } from './live.js';
 import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq, decirPrueba, pedirLLM, aOpenAI } from './gratis.js';
 import * as w from './widgets.js';
@@ -117,8 +117,7 @@ function trabajando(nombre) {
 function reaccionarATexto(t) {
   if (/\b(ja){2,}|\bje(je)+|jaj/i.test(t)) cara.reaccionar('risa');
   else if (/¡(felicitaciones|bien hecho|excelente|genial|lo lograste|vamos)/i.test(t)) cara.reaccionar('celebrar');
-  else if (/(lo siento|qué pena|lamento)/i.test(t)) cara.expresar('triste', 2000);
-  else if (/\?\s*$/.test(t) && Math.random() < 0.5) cara.reaccionar('confundido');
+
 }
 
 // Las acciones de servicios que aún no están conectados no se le ofrecen al modelo.
@@ -150,11 +149,21 @@ const app = {
       w.tarjetaVuela('musica', 'Música aleatoria', 'Spotify');
       return { ok: r !== 'ninguna', app: r };
     }
+    if (accion === 'reproducir' && N.permisoVolver && !N.permisoVolver() && !localStorage.getItem('troco.pidioVolver')) {
+      // Android solo deja que Troco vuelva a la pantalla después de Spotify con este permiso.
+      localStorage.setItem('troco.pidioVolver', '1');
+      toast('Para volver solo después de poner música, activa «Troco» en la pantalla que se abre y regresa.', 9000);
+      setTimeout(() => N.pedirPermisoVolver(), 2500);
+      return { ok: false, error: 'Primero hay que darme un permiso (se abrió en pantalla). Cuando lo actives, pídemelo otra vez.' };
+    }
     const r = N.musica(accion, String(consulta), tipo === 'aleatorio' ? '' : tipo, true);
     if (r === 'ninguna') return { ok: false, error: 'No encontré Spotify ni otra app de música en la tablet.' };
     if (accion === 'reproducir') w.tarjetaVuela('musica', consulta, r === 'spotify' ? 'en Spotify' : '');
     if (accion === 'volumen') return { ok: true, volumen: r + '%' };
-    if (accion === 'reproducir') cara.reaccionar('feliz');
+    if (accion === 'reproducir') {
+      cara.reaccionar('feliz');
+      cara.audifonos(12000);
+    }
     return { ok: true, app: r, nota: accion === 'reproducir' ? 'Spotify se abre un momento y vuelvo a la pantalla.' : '' };
   },
   async buscarInfo(tema) {
@@ -168,6 +177,49 @@ const app = {
       `<div class="bloque" style="--i:0">${r.thumbnail?.source ? `<img src="${w.esc(r.thumbnail.source)}" alt="" style="float:right;max-width:140px;border-radius:12px;margin-left:12px">` : ''}<p>${w.esc(r.extract || '')}</p><p class="ayuda">Fuente: Wikipedia</p></div>`,
     );
     return { ok: true, titulo: r.title, resumen: (r.extract || '').slice(0, 1200), nota: 'Ya se ve en pantalla; cuéntalo corto y natural.' };
+  },
+
+  // ---------- Internet, Sheets, app de Claude ----------
+  async buscarWeb(pregunta) {
+    // 1) Búsqueda en internet de Groq (si tu cuenta la tiene); 2) si no, Wikipedia.
+    const claveG = localStorage.getItem('troco.clave.groq');
+    if (claveG) {
+      for (const modelo of ['groq/compound-mini', 'groq/compound']) {
+        try {
+          const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${claveG}` },
+            body: JSON.stringify({ model: modelo, max_tokens: 500, messages: [{ role: 'user', content: `${pregunta}\n\nResponde en español, corto y con datos concretos. Hoy es ${new Date().toLocaleDateString('es-CO')}.` }] }),
+          });
+          if (!r.ok) continue;
+          const j = await r.json();
+          const texto = j.choices?.[0]?.message?.content?.trim();
+          if (texto) {
+            w.panelHTML('Busqué en internet 🌐', `<div class="bloque" style="--i:0"><p>${w.esc(texto).replace(/\n/g, '<br>')}</p></div>`);
+            return { ok: true, respuesta: texto.slice(0, 1500), nota: 'Ya se ve en pantalla; resume en 1-2 frases.' };
+          }
+        } catch {}
+      }
+    }
+    const r = await app.buscarInfo(pregunta);
+    return r.ok ? { ...r, fuente: 'Wikipedia (la búsqueda en internet no está disponible con tu cuenta gratis)' } : r;
+  },
+  async sheets({ accion, hoja, rango = '', valores = [] }) {
+    const r = await google.sheets(accion, hoja, rango, valores);
+    if (accion === 'leer' && r.filas) {
+      const html = `<div class="bloque" style="--i:0;overflow:auto"><table class="tabla">${r.filas
+        .slice(0, 30)
+        .map((f, i) => `<tr>${f.map((c) => (i === 0 ? `<th>${w.esc(c)}</th>` : `<td>${w.esc(c)}</td>`)).join('')}</tr>`)
+        .join('')}</table></div>`;
+      w.panelHTML(`📊 ${r.archivo}`, html);
+    } else if (r.ok) w.tarjetaVuela('hoja', r.archivo, accion === 'agregar_fila' ? 'fila agregada' : 'actualizada');
+    return { ...r, filas: r.filas?.slice(0, 40) };
+  },
+  preguntarAClaude(texto) {
+    const N = window.TrocoNativo;
+    if (!N?.abrirClaude) return { ok: false, error: 'Abrir la app de Claude solo funciona en la app de Android de Troco (versión 4).' };
+    const r = N.abrirClaude(String(texto));
+    return r === 'ok' ? { ok: true, nota: 'Abrí la app de Claude con la pregunta lista; la respuesta sale allá.' } : { ok: false, error: 'No encontré la app de Claude en la tablet.' };
   },
 
   // ---------- Conexiones ----------
@@ -224,6 +276,13 @@ const app = {
   crearRecordatorio(args) {
     const texto = String(args.texto || '').trim();
     if (!texto) return { ok: false, error: 'Falta qué recordar.' };
+    // "a las 8 de la mañana y a las 8 de la noche" → un recordatorio por hora.
+    const horas = [].concat(args.horas || []).filter(Boolean);
+    if (horas.length > 1 || (horas.length === 1 && !args.hora)) {
+      const hechos = horas.slice(0, 6).map((h) => app.crearRecordatorio({ ...args, horas: undefined, hora: h }));
+      const malos = hechos.filter((r) => !r.ok);
+      return malos.length ? { ok: false, error: malos[0].error } : { ok: true, programados: hechos.map((r) => r.suena), repite: hechos[0].repite };
+    }
     const r = agenda.calcular(args);
     if (r.error) return { ok: false, error: r.error };
     const t = { id: 'a' + Date.now().toString(36), tipo: 'recordatorio', etiqueta: texto.slice(0, 80), inicio: Date.now(), fin: r.fin, repetir: r.repetir || null, cuando: agenda.cuando(r.fin) };
@@ -480,7 +539,7 @@ setInterval(() => {
     if (e.fase === 'trabajo') memoria.sumarPomodoro();
     if (e.fase === 'trabajo' && e.ciclo < e.ciclos) {
       Object.assign(e, { fase: 'descanso', inicio: ahora, fin: ahora + e.descanso * 60000 });
-      avisoDeTroco(`Terminó el bloque ${e.ciclo} de enfoque. Dile corto que descanse ${e.descanso} minutos.`, '☕ ¡A descansar!', `Bloque ${e.ciclo} de ${e.ciclos} listo · ${e.descanso} min de descanso`);
+      avisoDeTroco(`Terminó el bloque ${e.ciclo} de enfoque. Dile corto que descanse ${e.descanso} minutos y pregúntale cómo le fue.`, '☕ ¡A descansar!', `Bloque ${e.ciclo} de ${e.ciclos} listo · ${e.descanso} min de descanso`);
     } else if (e.fase === 'descanso') {
       Object.assign(e, { fase: 'trabajo', inicio: ahora, fin: ahora + e.trabajo * 60000, ciclo: e.ciclo + 1 });
       avisoDeTroco(`Terminó el descanso. Arranca el bloque ${e.ciclo} de ${e.ciclos}. Anímalo corto.`, '🍅 ¡De vuelta al enfoque!', `Bloque ${e.ciclo} de ${e.ciclos}`);
@@ -551,6 +610,9 @@ function instrucciones() {
       '- "qué hora es" → mostrar_hora · "cómo está el clima" → clima\n' +
       '- "cancela el timer" → cancelar_temporizador · "cuánto falta" → ver_temporizadores\n' +
       '- Para acompañar emociones fuertes puedes usar poner_cara.',
+    'Sé proactivo: al iniciar un pomodoro pregúntale en qué va a trabajar y usa empezar_trabajo con eso; al terminar un bloque pregúntale cómo le fue.',
+    'Si una herramienta devuelve ok:false, dile a Cristian que NO se pudo y por qué (nunca digas que quedó listo). ' +
+      'Para varias horas en un recordatorio usa "horas" (ej. pastilla 8 am y 8 pm todos los días → dias ["todos"], horas ["08:00","20:00"]).',
     'Después de usar una herramienta, confirma en una frase corta y natural (las tarjetas ya se ven en pantalla, no leas todo de nuevo). ' +
       'Nunca guardes contraseñas, claves, PIN ni números de tarjeta: dile que eso no lo guardas.',
     'Habla para ser escuchado: sin emojis, sin listas, sin markdown, frases cortas.',
@@ -660,6 +722,8 @@ async function despertar(textoInicial = '', porVoz = false) {
       instrucciones: instrucciones(),
       herramientas: acciones.declaraciones,
       ejecutar: acciones.ejecutar,
+      nuevoTurno: acciones.nuevoTurno,
+      escucharEncima: ajustes.interrumpirConVoz !== false,
       on: {
         estado: (e) => sesion === s && cara.setEstado(e),
         tuTexto: (t) => {
@@ -693,6 +757,11 @@ async function despertar(textoInicial = '', porVoz = false) {
       anotar('Cristian', textoInicial);
       s.ultimaActividad = Date.now();
       s.avisar(textoInicial);
+    } else if (!window.__pruebas && localStorage.getItem('troco.saludoDia') !== new Date().toDateString() && new Date().getHours() < 12) {
+      // Primera conversación de la mañana: saluda y ofrece el resumen del día.
+      localStorage.setItem('troco.saludoDia', new Date().toDateString());
+      s.ultimaActividad = Date.now();
+      s.avisar(AVISO + 'Es la primera vez que hablan hoy. Salúdalo con energía en una frase y pregúntale si quiere el resumen del día.');
     } else if (porVoz) {
       // Lo llamaste por su nombre: contesta para que sepas que te oyó.
       w.blip();
@@ -797,6 +866,7 @@ function abrirAjustes() {
   $('#notionPagina').value = notion.config().pagina || '';
   $('#respaldoDiario').checked = !!ajustes.respaldoDiario;
   $('#pedidosTelegram').checked = !!ajustes.pedidosTelegram;
+  $('#interrumpirConVoz').checked = ajustes.interrumpirConVoz !== false;
   $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
   mostrarMotor();
   const vs = vocesDelSistema();
@@ -901,6 +971,7 @@ $('#form').addEventListener('submit', (e) => {
     modeloClaude: $('#modeloClaude').value,
     respaldoDiario: $('#respaldoDiario').checked,
     pedidosTelegram: $('#pedidosTelegram').checked,
+    interrumpirConVoz: $('#interrumpirConVoz').checked,
     vozSistema: $('#vozSistema').value,
     tonoVoz: +$('#tonoVoz').value,
     velocidadVoz: +$('#velocidadVoz').value,
@@ -1059,7 +1130,7 @@ async function responderTelegram(texto) {
   cara.reaccionar('asentir');
   trabajando('');
   const acciones = crearAcciones(permisosEfectivos(), app);
-  const tools = aOpenAI(acciones.declaraciones);
+  const tools = aOpenAI(accionesPara([texto, ...historialTelegram.filter((m) => m.role === 'user').slice(-1).map((m) => m.content)], acciones.declaraciones));
   const sistema = instrucciones() + '\n\nEste mensaje llegó por Telegram (Cristian te escribe desde el celular). Haz lo que pide con tus herramientas y responde por escrito, corto, puedes usar emojis.';
   historialTelegram.push({ role: 'user', content: texto });
   historialTelegram = historialTelegram.slice(-16);

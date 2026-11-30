@@ -42,6 +42,16 @@ export function esSensible(texto) {
   return null;
 }
 
+// Quita los "......" y signos sueltos que a veces mete el reconocimiento de voz o el modelo.
+function limpiar(t) {
+  return String(t || '')
+    .replace(/[.…·•]{2,}/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,.;:!?¿¡-]+|[\s,;:-]+$/g, '')
+    .trim();
+}
+
 // ---- API ----
 export const memoria = {
   todo: () => mem,
@@ -56,8 +66,12 @@ export const memoria = {
   },
 
   guardarNota(texto, etiqueta = '') {
+    texto = limpiar(texto);
+    if (texto.length < 2) return { ok: false, error: 'La nota quedó vacía.' };
     const motivo = esSensible(texto);
     if (motivo) return { ok: false, error: `No guardo ${motivo}.` };
+    const igual = mem.notas.find((n) => n.texto.toLowerCase() === texto.toLowerCase() && Date.now() - n.fecha < 10 * 60000);
+    if (igual) return { ok: true, id: igual.id, nota: 'Esa nota ya estaba guardada.' };
     const nota = { id: nuevoId('n'), texto: String(texto).trim(), etiqueta, fecha: Date.now() };
     mem.notas.push(nota);
     guardar();
@@ -78,6 +92,10 @@ export const memoria = {
 
   // ---------- Tareas ----------
   agregarTarea(texto, prioridad = 'media', para = '') {
+    texto = limpiar(texto);
+    if (texto.length < 2) return { ok: false, error: 'La tarea quedó vacía.' };
+    const igual = mem.tareas.find((t) => !t.hecha && t.texto.toLowerCase() === texto.toLowerCase());
+    if (igual) return { ok: true, id: igual.id, nota: 'Esa tarea ya estaba en la lista.' };
     const motivo = esSensible(texto);
     if (motivo) return { ok: false, error: `No guardo ${motivo}.` };
     const t = { id: nuevoId('t'), texto: String(texto).trim(), prioridad: ['alta', 'media', 'baja'].includes(prioridad) ? prioridad : 'media', para, hecha: false, fecha: Date.now() };

@@ -92,6 +92,7 @@ const check = (nombre, cond, extra = '') => (cond ? ok : fallos).push(nombre + (
 
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['microphone'] });
+await ctx.addInitScript(() => (window.__pruebas = true)); // sin el saludo de la mañana (depende de la hora)
 const page = await ctx.newPage();
 const errores = [];
 page.on('pageerror', (e) => errores.push(e.message));
@@ -587,6 +588,77 @@ await p8.waitForTimeout(800);
 check('Telegram: te contesta por el chat', respuestasTg.some((t) => t && t.includes('Karol G')), JSON.stringify(respuestasTg));
 check('Telegram: ignora mensajes de otros chats', !pedidosLLM.flat().some((t) => String(t).includes('borra todas')));
 check('con la app al día no muestra aviso de actualización', !(await p8.$('#actualizar')));
+
+
+// ===== Groq lleno (429) → cambia de modelo · pastilla 8 am y 8 pm · nota repetida · interrumpir con la voz =====
+const p9 = await ctx.newPage();
+p9.on('pageerror', (e) => errores.push('p9: ' + e.message));
+await p9.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false, v2: true }));
+  window.__dichos = [];
+  window.__callado = 0;
+  let n = 0;
+  const frases = ['recuérdame tomar la pastilla a las 8 de la mañana y a las 8 de la noche', 'cuéntame algo largo'];
+  window.SpeechRecognition = class {
+    start() {
+      const k = ++n;
+      setTimeout(() => this.onstart?.(), 10);
+      if (k <= 2 && frases[k - 1]) {
+        setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: frases[k - 1] }], { isFinal: true })] }), 200);
+        setTimeout(() => this.onend?.(), 300);
+      } else if (window.__hablandoLargo && !window.__interrumpio) {
+        // Le habla encima mientras Troco habla.
+        window.__interrumpio = true;
+        setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'espera mejor dime qué hora es' }], { isFinal: false })] }), 200);
+      }
+    }
+    abort() {}
+  };
+  window.speechSynthesis.speak = (u) => {
+    window.__dichos.push(u.text);
+    if (u.text.includes('Había una vez')) {
+      window.__hablandoLargo = true;
+      window.__uLargo = u;
+    } else setTimeout(() => u.onend?.(), 50);
+  };
+  window.speechSynthesis.cancel = () => {
+    window.__callado++;
+    window.__hablandoLargo = false;
+  };
+});
+const modelos = [];
+const usuarios = [];
+await p9.route('https://api.groq.com/openai/v1/models', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }, { id: 'openai/gpt-oss-120b' }] } }));
+await p9.route('https://api.groq.com/openai/v1/chat/completions', (r) => {
+  const b = JSON.parse(r.request().postData());
+  modelos.push(b.model);
+  if (b.model === 'llama-3.3-70b-versatile') return r.fulfill({ status: 429, json: { error: { message: 'Rate limit reached for model on tokens per minute (TPM)' } } });
+  const ultimo = b.messages[b.messages.length - 1];
+  if (ultimo.role === 'user') usuarios.push({ texto: ultimo.content, herramientas: (b.tools || []).length });
+  const t = String(ultimo.content || '');
+  if (t.includes('pastilla'))
+    return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [
+      { id: 'p1', type: 'function', function: { name: 'recordatorio', arguments: '{"texto":"Tomar la pastilla","dias":["todos"],"horas":["08:00","20:00"]}' } },
+      { id: 'p2', type: 'function', function: { name: 'recordatorio', arguments: '{"texto":"Tomar la pastilla","dias":["todos"],"horas":["08:00","20:00"]}' } },
+    ] } }] } });
+  if (t.includes('cuéntame')) return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Había una vez un robot que vivía en una tablet y le encantaba la música.' } }] } });
+  if (t.includes('hora')) return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Son las tres.' } }] } });
+  return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Listo, todos los días a las 8 am y 8 pm.' } }] } });
+});
+await p9.goto(URL_APP);
+await p9.click('#escena', { position: { x: 640, y: 400 } });
+await p9.waitForFunction(() => JSON.parse(localStorage.getItem('troco.timers.v2') || '{"lista":[]}').lista.length >= 2, null, { timeout: 15000 });
+check('Groq lleno (429): cambia solo a otro modelo', modelos.includes('openai/gpt-oss-120b'), JSON.stringify(modelos));
+const lista9 = await p9.evaluate(() => JSON.parse(localStorage.getItem('troco.timers.v2')).lista);
+const hs = lista9.map((t) => new Date(t.fin).getHours()).sort((a, b) => a - b);
+check('pastilla: dos recordatorios diarios (8 am y 8 pm), sin duplicados', lista9.length === 2 && hs[0] === 8 && hs[1] === 20 && lista9.every((t) => t.repetir?.dias?.length === 7), JSON.stringify(lista9));
+check('a cada pedido solo van las acciones relacionadas (ahorra cupo)', usuarios[0] && usuarios[0].herramientas < 15, JSON.stringify(usuarios[0]));
+await p9.waitForFunction(() => window.__callado > 0, null, { timeout: 15000 });
+check('interrumpirlo con la voz: se calla', true);
+await p9.waitForFunction(() => window.__dichos.some((d) => d.includes('Son las tres')), null, { timeout: 15000 });
+check('…y atiende lo que le dijiste encima', true);
 
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
 

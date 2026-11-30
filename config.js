@@ -18,6 +18,7 @@ export const DEFAULTS = {
   modelo: 'auto', // 'auto' = Troco elige el mejor modelo de voz en vivo disponible para tu clave
   segundosParaDormir: 45, // sin hablar este tiempo, Troco cierra el micrófono y se duerme
   mostrarSubtitulos: true,
+  interrumpirConVoz: true, // le hablas encima y se calla
   respaldoDiario: true,
   pedidosTelegram: true, // le escribes al bot de Telegram y Troco lo hace (solo tu chat) // copia diaria en Google Drive (si está conectado)
   escuchaSiempre: true, // se despierta al oír su nombre ("Hola Troco")
@@ -48,6 +49,9 @@ export const DEFAULTS = {
     pausas_activas: 'on',
     tasa_cambio: 'on',
     festivos: 'on',
+    buscar_web: 'on',
+    google_sheets: 'on',
+    preguntar_a_claude: 'on',
     musica: 'on',
     buscar_info: 'on',
     enviar_telegram: 'on',

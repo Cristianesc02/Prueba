@@ -61,6 +61,7 @@ export const DECLARACIONES = {
         en_minutos: { type: 'NUMBER', description: 'Dentro de cuántos minutos.' },
         fecha: S('Fecha AAAA-MM-DD (calcúlala con la fecha de hoy).'),
         hora: S('Hora en formato 24 h, HH:MM.'),
+        horas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Si son varias horas (ej. pastilla a las 8 am y 8 pm → ["08:00","20:00"]).' },
         dias: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Días para repetir: lunes, martes... o "todos", "entre semana", "fines de semana".' },
         cada_minutos: { type: 'INTEGER', description: 'Repetir cada X minutos (5 a 1440).' },
       },
@@ -149,6 +150,27 @@ export const DECLARACIONES = {
     description: 'Busca información en Wikipedia sobre un tema, artista, álbum, podcast, persona o lugar. Úsalo cuando no estés seguro de un dato.',
     parameters: { type: 'OBJECT', properties: { tema: S('Qué buscar.') }, required: ['tema'] },
   },
+  buscar_web: {
+    description: 'Busca en internet información actual (noticias, precios, horarios, resultados, datos que no sabes o que cambian).',
+    parameters: { type: 'OBJECT', properties: { pregunta: S('Qué buscar, como pregunta completa.') }, required: ['pregunta'] },
+  },
+  google_sheets: {
+    description: 'Consulta o edita una hoja de cálculo de Google Sheets de Cristian por su nombre: leer (ver datos), agregar_fila (añadir al final), escribir (cambiar celdas).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        accion: S('Qué hacer.', { enum: ['leer', 'agregar_fila', 'escribir'] }),
+        hoja: S('Nombre del archivo en Drive (o parte del nombre).'),
+        rango: S('Opcional. Pestaña y celdas, ej. "Gastos!A1:D20" o "B5".'),
+        valores: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Para agregar_fila/escribir: los valores en orden.' },
+      },
+      required: ['accion', 'hoja'],
+    },
+  },
+  preguntar_a_claude: {
+    description: 'Abre la app de Claude en la tablet con una pregunta lista (para respuestas largas o trabajos que Cristian quiera hacer allá).',
+    parameters: { type: 'OBJECT', properties: { texto: S('Lo que se le pregunta a Claude.') }, required: ['texto'] },
+  },
   festivos: {
     description: 'Próximos días festivos (por defecto de Colombia). Úsalo con "cuándo es el próximo festivo", "hay puente".',
     parameters: { type: 'OBJECT', properties: { pais: S('Código del país, CO por defecto.'), cantidad: { type: 'INTEGER', description: 'Cuántos mostrar (por defecto 3).' } } },
@@ -182,6 +204,42 @@ export const DECLARACIONES = {
     },
   },
 };
+
+// Para no gastar el cupo gratis: a cada pedido solo se le mandan las acciones relacionadas.
+const NUCLEO = ['recordatorio', 'temporizador', 'guardar_nota', 'agregar_tarea', 'recordar_dato', 'musica', 'buscar_web'];
+const GRUPOS = [
+  [/recuerd|alarma|avis|despiert|pastilla|medicina|cita/, ['recordatorio', 'ver_temporizadores', 'cancelar_temporizador']],
+  [/timer|temporizador|cuenta|minuto|segundo|cancel|cuanto falta|quita/, ['temporizador', 'cancelar_temporizador', 'ver_temporizadores']],
+  [/pomodoro|enfoque|concentr|foco|estudiar/, ['modo_enfoque', 'empezar_trabajo', 'pausas_activas']],
+  [/nota|anot|apunt|guard|olvid|borr/, ['guardar_nota', 'buscar_notas', 'mostrar_notas', 'olvidar']],
+  [/tarea|pendiente|hecho|hice|termin|lista|sigo|siguiente cosa/, ['agregar_tarea', 'completar_tarea', 'ver_tareas']],
+  [/sabes de mi|recuerda que|me gusta|me llamo|mi (mama|papa|novia|esposa|hijo|hija|hermano|hermana|jefe)/, ['recordar_dato', 'mostrar_notas', 'olvidar']],
+  [/empiezo|empece|trabaj|proyecto|horas|cuanto tiempo/, ['empezar_trabajo', 'terminar_trabajo', 'informe_tiempo']],
+  [/buenos dias|buen dia|mi dia|que tengo hoy|como esta mi dia/, ['buenos_dias', 'calendario']],
+  [/cerr|cierre|por hoy|resumen del dia/, ['cierre_del_dia']],
+  [/pausa activa|agua|estir/, ['pausas_activas']],
+  [/clima|llov|lluvia|temperatura|frio|calor|sol/, ['clima']],
+  [/hora|fecha|que dia/, ['mostrar_hora']],
+  [/festivo|puente|feriado/, ['festivos']],
+  [/dolar|euro|peso|cambio|moneda|cuanto (es|son|vale)/, ['tasa_cambio']],
+  [/music|cancion|pon |ponme|reproduc|spotify|podcast|album|playlist|pausa|siguiente|anterior|volumen|sube|baja|artista/, ['musica', 'buscar_info']],
+  [/quien|que es|busca|investiga|informacion|noticia|internet|web|google|precio|resultado/, ['buscar_web', 'buscar_info']],
+  [/telegram|celular|mandame|enviame|manda/, ['enviar_telegram']],
+  [/notion/, ['notion']],
+  [/correo|gmail|email|mail/, ['gmail']],
+  [/calendario|agenda|evento|reunion|cita|agend/, ['calendario', 'crear_evento']],
+  [/drive|copia|respaldo/, ['respaldo_drive']],
+  [/hoja|sheet|excel|tabla|planilla|celda|fila/, ['google_sheets']],
+  [/claude/, ['preguntar_a_claude']],
+  [/cara|rie|guin|baila|celebr|enoj|bravo|triste/, ['poner_cara']],
+];
+const sinTilde = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export function accionesPara(textos, disponibles) {
+  const t = sinTilde([].concat(textos).join(' '));
+  const elegidas = new Set(NUCLEO);
+  for (const [re, nombres] of GRUPOS) if (re.test(t)) nombres.forEach((n) => elegidas.add(n));
+  return disponibles.filter((d) => elegidas.has(d.name));
+}
 
 // `app` expone lo que las acciones necesitan de la interfaz (cara, temporizadores, avisos).
 export function crearAcciones(permisos, app) {
@@ -218,6 +276,9 @@ export function crearAcciones(permisos, app) {
     pausas_activas: ({ minutos = 50 }) => app.pausasActivas(minutos),
     tasa_cambio: (args) => app.tasaCambio(args),
     festivos: (args) => app.festivos(args),
+    buscar_web: ({ pregunta }) => app.buscarWeb(pregunta),
+    google_sheets: (args) => app.sheets(args),
+    preguntar_a_claude: ({ texto }) => app.preguntarAClaude(texto),
     musica: (args) => app.musica(args),
     buscar_info: ({ tema }) => app.buscarInfo(tema),
     enviar_telegram: ({ texto }) => app.enviarTelegram(texto),
@@ -232,11 +293,17 @@ export function crearAcciones(permisos, app) {
     poner_cara: ({ expresion }) => ({ ok: app.cara.reaccionar(expresion) }),
   };
 
+  // Algunos modelos repiten la misma acción en un turno (notas duplicadas): se ejecuta una sola vez.
+  const hechas = new Map();
   return {
     declaraciones: activas.map((name) => ({ name, ...DECLARACIONES[name] })),
+    nuevoTurno: () => hechas.clear(),
     async ejecutar(nombre, args) {
       if (!activas.includes(nombre)) return { ok: false, error: 'Esa acción no está permitida.' };
+      const clave = nombre + JSON.stringify(args);
+      if (hechas.has(clave)) return { ...hechas.get(clave), nota: 'Ya lo hiciste en este turno; no lo repitas.' };
       const r = await impl[nombre](args);
+      hechas.set(clave, r);
       app.alUsarAccion?.(nombre, args, r);
       return r;
     },

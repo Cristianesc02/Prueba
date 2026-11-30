@@ -119,7 +119,13 @@ export const notion = {
 };
 
 // ===================== Google: Gmail, Calendar, Drive =====================
-const SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/drive.file'];
+const SCOPES = [
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+];
 
 export const google = {
   disponible: () => esApp && !!N?.pedirGoogle,
@@ -181,6 +187,44 @@ export const google = {
       body: JSON.stringify({ summary: titulo, description: descripcion, start: { dateTime: inicio.toISOString(), timeZone: zona }, end: { dateTime: fin.toISOString(), timeZone: zona } }),
     });
     return { ok: true, link: e.htmlLink, inicio: inicio.toLocaleString('es-CO') };
+  },
+
+  // Google Sheets: busca la hoja por nombre y la lee o la edita.
+  async sheets(accion, hoja, rango = '', valores = []) {
+    const q = `mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and name contains '${String(hoja).replace(/'/g, "\\'")}'`;
+    const f = await google.api(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime desc&pageSize=1&fields=files(id,name)`);
+    const archivo = f.files?.[0];
+    if (!archivo) return { ok: false, error: `No encontré una hoja que se llame "${hoja}" en tu Drive.` };
+    const base = `https://sheets.googleapis.com/v4/spreadsheets/${archivo.id}`;
+    let r = rango;
+    if (!r || !r.includes('!') && !/^[A-Z]+\d*(:[A-Z]+\d*)?$/i.test(r)) {
+      const meta = await google.api(`${base}?fields=sheets.properties.title`);
+      const pestana = meta.sheets?.find((x) => rango && x.properties.title.toLowerCase().includes(rango.toLowerCase()))?.properties.title || meta.sheets?.[0]?.properties.title;
+      r = `'${pestana}'!A1:Z200`;
+    }
+    if (accion === 'leer') {
+      const d = await google.api(`${base}/values/${encodeURIComponent(r)}`);
+      return { ok: true, archivo: archivo.name, rango: d.range, filas: d.values || [] };
+    }
+    const fila = [].concat(valores);
+    if (accion === 'agregar_fila') {
+      await google.api(`${base}/values/${encodeURIComponent(r)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: [fila] }),
+      });
+      return { ok: true, archivo: archivo.name, agregado: fila };
+    }
+    if (accion === 'escribir') {
+      if (!rango) return { ok: false, error: 'Dime qué celda o rango cambiar (ej. B5).' };
+      await google.api(`${base}/values/${encodeURIComponent(r)}?valueInputOption=USER_ENTERED`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: [fila] }),
+      });
+      return { ok: true, archivo: archivo.name, rango: r, valores: fila };
+    }
+    return { ok: false, error: 'Acción no válida.' };
   },
 
   // Copia de la memoria en Drive (un archivo "Troco - memoria.json" que se actualiza).

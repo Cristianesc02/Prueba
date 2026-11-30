@@ -29,6 +29,7 @@ import android.webkit.WebViewClient;
 import android.net.Uri;
 import android.app.SearchManager;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.view.KeyEvent;
 import android.webkit.WebResourceRequest;
 
@@ -549,15 +550,25 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() {
-            return 3;
+            return 4;
         }
 
         @JavascriptInterface
         public String musica(String accion, String consulta, String tipo, boolean volver) {
             switch (accion) {
                 case "reproducir": {
+                    final boolean frio = !audio.isMusicActive();
                     String r = reproducir(consulta, tipo);
-                    if (volver && !"ninguna".equals(r)) ui.postDelayed(MainActivity.this::volverATroco, 4000);
+                    if ("ninguna".equals(r)) return r;
+                    // Si Spotify estaba cerrado, la primera orden solo lo abre: se repite cuando ya cargó
+                    // y, si aún no suena, se le da "play".
+                    ui.postDelayed(() -> {
+                        if (frio) reproducir(consulta, tipo);
+                        ui.postDelayed(() -> {
+                            if (!audio.isMusicActive()) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PLAY);
+                            if (volver) ui.postDelayed(MainActivity.this::volverATroco, 1200);
+                        }, 2500);
+                    }, frio ? 3500 : 300);
                     return r;
                 }
                 case "buscar":
@@ -584,6 +595,37 @@ public class MainActivity extends Activity {
                     return instalada(SPOTIFY) ? "si" : "no";
                 default:
                     return "accion desconocida";
+            }
+        }
+
+        // Android solo deja que Troco vuelva a la pantalla (después de abrir Spotify) con el permiso
+        // "Mostrar sobre otras apps".
+        @JavascriptInterface
+        public boolean permisoVolver() {
+            return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void pedirPermisoVolver() {
+            ui.post(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        // Abre la app de Claude con una pregunta lista (la respuesta sale allá).
+        @JavascriptInterface
+        public String abrirClaude(String texto) {
+            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto);
+            if (instalada("com.anthropic.claude")) i.setPackage("com.anthropic.claude");
+            else return "no";
+            try {
+                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return "ok";
+            } catch (Exception e) {
+                return "no";
             }
         }
 
