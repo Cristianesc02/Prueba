@@ -1,0 +1,27 @@
+// Valores por defecto de Troco. Todo esto se puede cambiar desde el engranaje (⚙) en la tablet,
+// sin tocar código. Lo que cambies allá se guarda en la tablet y tiene prioridad sobre esto.
+export const DEFAULTS = {
+  nombre: 'Troco',
+  voz: 'Puck', // voces de Gemini: Puck, Charon, Kore, Fenrir, Aoede, Leda, Orus, Zephyr
+  personalidad:
+    'Eres Troco, el asistente personal de Cristian. Hablas español colombiano, cercano y con ' +
+    'buen humor; puedes decir "parce" de vez en cuando, sin exagerar. Respondes corto (1 a 3 ' +
+    'frases) salvo que te pidan más detalle. Si no sabes algo, lo dices.',
+  colorOjos: '#7cf7ff',
+  modelo: 'auto', // 'auto' = Troco elige el mejor modelo de voz en vivo disponible para tu clave
+  segundosParaDormir: 45, // sin hablar este tiempo, Troco cierra el micrófono y se duerme
+  mostrarSubtitulos: true,
+  // Permisos de acciones: 'on' = la puede usar, 'off' = el modelo ni sabe que existe.
+  // El límite está en el código (tools.js), no en el prompt.
+  acciones: {
+    recordar_dato: 'on',
+    guardar_nota: 'on',
+    buscar_notas: 'on',
+    olvidar: 'on',
+    modo_enfoque: 'on',
+    recordatorio: 'on',
+    poner_cara: 'on',
+  },
+};
+
+export const VOCES = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr'];

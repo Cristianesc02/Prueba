@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <title>Troco</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="escena" aria-label="Cara de Troco. Tócala para hablar.">
+    <div id="mic" title="Micrófono abierto" hidden>● escuchando</div>
+    <div id="enfoque" hidden></div>
+    <svg id="cara" role="img" aria-hidden="true"></svg>
+    <p id="subtitulo" aria-live="polite"></p>
+    <p id="pista">Toca para hablar</p>
+    <div id="toast" role="status" hidden></div>
+  </main>
+
+  <button id="engranaje" aria-label="Ajustes">⚙</button>
+
+  <dialog id="ajustes">
+    <form method="dialog" id="form">
+      <header>
+        <h1>Ajustes</h1>
+        <button value="cerrar" class="x" aria-label="Cerrar">✕</button>
+      </header>
+
+      <section>
+        <h2>Conexión</h2>
+        <label>Clave de Gemini
+          <input id="clave" type="password" autocomplete="off" placeholder="AIza…">
+        </label>
+        <p class="ayuda">Sácala gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Se guarda solo en esta tablet.</p>
+        <label>Modelo
+          <select id="modelo"><option value="auto">Automático (recomendado)</option></select>
+        </label>
+        <button type="button" id="probar">Probar conexión</button>
+        <p id="resultadoPrueba" class="ayuda"></p>
+      </section>
+
+      <section>
+        <h2>Personaje</h2>
+        <label>Nombre <input id="nombre"></label>
+        <label>Voz <select id="voz"></select></label>
+        <label>Personalidad <textarea id="personalidad" rows="5"></textarea></label>
+        <label class="fila">Color de los ojos <input id="colorOjos" type="color"></label>
+        <label class="fila">Se duerme tras (segundos sin hablar) <input id="segundosParaDormir" type="number" min="10" max="600"></label>
+        <label class="fila"><input id="mostrarSubtitulos" type="checkbox"> Mostrar subtítulos</label>
+      </section>
+
+      <section>
+        <h2>Qué puede hacer</h2>
+        <div id="acciones"></div>
+      </section>
+
+      <section>
+        <h2>Memoria</h2>
+        <p class="ayuda">Todo esto vive solo en esta tablet. Toca ✕ para borrar.</p>
+        <div id="memoria"></div>
+        <div class="botones">
+          <button type="button" id="exportar">Copia de seguridad</button>
+          <label class="boton">Restaurar<input id="importar" type="file" accept="application/json" hidden></label>
+          <button type="button" id="borrarMemoria" class="peligro">Borrar todo</button>
+        </div>
+      </section>
+
+      <footer>
+        <button value="guardar" id="guardar" class="principal">Guardar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

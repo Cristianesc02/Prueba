@@ -1,0 +1,70 @@
+:root {
+  --fondo: #000;
+  --ojo: #7cf7ff;
+  --texto: #e8f7f9;
+  --suave: #8aa3a8;
+  --panel: #0f1416;
+  --borde: #26343a;
+  --peligro: #ff6b6b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden;
+  -webkit-tap-highlight-color: transparent; user-select: none; }
+
+#escena { position: fixed; inset: 0; display: grid; place-items: center; touch-action: manipulation; }
+/* La cara deja libre la franja de abajo para subtítulos y avisos. */
+#cara { width: min(94vw, 125vh); height: auto; max-height: 74vh; margin-bottom: 16vh; }
+#cara .brillo { filter: drop-shadow(0 0 10px var(--ojo)); }
+#cara .bola, #cara .boca { fill: var(--ojo); transition: fill .4s; }
+#cara .boca { fill: none; stroke: var(--ojo); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+#cara .boca.abierta { fill: var(--ojo); }
+#cara .zzz { fill: var(--ojo); font: 600 22px system-ui; opacity: 0; letter-spacing: 6px; }
+#cara[data-estado="durmiendo"] .zzz { animation: zzz 3s ease-in-out infinite; }
+@keyframes zzz { 0%,100% { opacity: 0; transform: translateY(6px); } 50% { opacity: .6; transform: translateY(-6px); } }
+#cara[data-estado="pensando"] { animation: pensar 1.4s ease-in-out infinite; }
+@keyframes pensar { 50% { filter: brightness(.75); } }
+
+#subtitulo { position: fixed; left: 50%; bottom: 4vh; transform: translateX(-50%); width: min(90vw, 900px);
+  margin: 0; text-align: center; color: var(--suave); font-size: clamp(16px, 2.4vw, 24px); min-height: 1.4em;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#subtitulo.tu { color: var(--texto); opacity: .75; }
+#pista { position: fixed; bottom: 4vh; margin: 0; color: var(--suave); font-size: 18px; animation: pista 2.5s ease-in-out infinite; }
+@keyframes pista { 50% { opacity: .35; } }
+
+/* Abajo y centrado: nunca tapa los ojos ni la boca. */
+#toast { position: fixed; left: 50%; bottom: 12vh; transform: translateX(-50%); max-width: 90vw;
+  background: #1b2428ee; border: 1px solid var(--borde); padding: 10px 18px; border-radius: 999px; font-size: 17px; }
+#mic { position: fixed; top: 16px; left: 18px; color: #ff5a5a; font-size: 14px; letter-spacing: .5px; }
+#enfoque { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); font: 600 clamp(22px, 4vw, 40px) ui-monospace, monospace; color: var(--ojo); opacity: .85; }
+#engranaje { position: fixed; top: 10px; right: 12px; width: 48px; height: 48px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--suave); font-size: 26px; opacity: .35; }
+#engranaje:focus-visible, #engranaje:hover { opacity: 1; }
+
+dialog { width: min(640px, 100vw); max-height: 100vh; height: 100%; margin: 0 0 0 auto; padding: 0; border: 0;
+  border-left: 1px solid var(--borde); background: var(--panel); color: var(--texto); user-select: text; }
+dialog::backdrop { background: #000a; }
+form { display: flex; flex-direction: column; min-height: 100%; }
+header, footer { position: sticky; background: var(--panel); padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; z-index: 1; }
+header { top: 0; border-bottom: 1px solid var(--borde); }
+footer { bottom: 0; border-top: 1px solid var(--borde); margin-top: auto; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--suave); margin: 0 0 10px; }
+section { padding: 18px 20px; border-bottom: 1px solid var(--borde); display: grid; gap: 12px; }
+label { display: grid; gap: 6px; font-size: 15px; }
+label.fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+input, select, textarea, button, .boton { font: inherit; color: inherit; background: #0a0e10; border: 1px solid var(--borde); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+input[type=checkbox] { min-height: 0; width: 22px; height: 22px; }
+input[type=color] { padding: 2px; width: 64px; }
+button, .boton { cursor: pointer; background: #16201f; display: inline-flex; align-items: center; justify-content: center; }
+button.principal { background: var(--ojo); color: #002a2e; font-weight: 600; border: 0; width: 100%; }
+button.peligro { color: var(--peligro); }
+button.x { border: 0; background: transparent; font-size: 20px; }
+.ayuda { margin: 0; color: var(--suave); font-size: 14px; }
+.ayuda a { color: var(--ojo); }
+.botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.item { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #1a2327; font-size: 15px; }
+.item small { color: var(--suave); display: block; }
+.item button { min-height: 36px; padding: 4px 10px; }
+.grupo { color: var(--suave); font-size: 13px; margin-top: 8px; }
