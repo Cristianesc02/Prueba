@@ -77,7 +77,13 @@ function avisoDeTroco(textoParaModelo, titulo, texto = '') {
 
 function refrescarInsignias() {
   const m = memoria.todo();
-  w.insignias(m.notas.length, m.datos.length, (tipo) => (tipo === 'tareas' ? app.verTareas() : app.mostrarNotas(tipo)), memoria.tareasPendientes().length);
+  w.insignias(
+    m.notas.length,
+    m.datos.length,
+    (tipo) => (tipo === 'tareas' ? app.verTareas() : tipo === 'recordatorios' ? app.verRecordatorios() : app.mostrarNotas(tipo)),
+    memoria.tareasPendientes().length,
+    timers.lista.filter((t) => t.tipo === 'recordatorio').length,
+  );
 }
 
 // Alarma del sistema para un timer/recordatorio (solo app de Android): suena aunque Troco esté cerrado.
@@ -88,6 +94,44 @@ function alarmaSistema(t) {
 }
 
 const mayus = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// ---------- Atajos: órdenes simples que se hacen al instante, sin preguntarle al modelo ----------
+const sinTildeA = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+async function atajo(texto) {
+  const t = sinTildeA(texto).replace(/^(oye |hola )?troco /, '');
+  const num = (re, def) => +((t.match(re) || [])[1] || def);
+  const listo = (decir, accion) => ({ decir, accion });
+  if (/^(pausa|pausala|para la musica|deten la musica|pausa la musica|quita la musica)$/.test(t)) return app.musica({ accion: 'pausar' }), listo('Listo.', 'musica');
+  if (/(siguiente cancion|la siguiente|pasa la cancion|cambia la cancion|otra cancion)/.test(t)) return app.musica({ accion: 'siguiente' }), listo('Va la siguiente.', 'musica');
+  if (/(cancion anterior|la anterior)$/.test(t)) return app.musica({ accion: 'anterior' }), listo('Va la anterior.', 'musica');
+  if (/(sube|subele|subir) (el |la )?(volumen|musica)/.test(t)) return app.musica({ accion: 'volumen', que: 'subir' }), listo('Subido.', 'musica');
+  if (/(baja|bajale|bajar) (el |la )?(volumen|musica)/.test(t)) return app.musica({ accion: 'volumen', que: 'bajar' }), listo('Bajado.', 'musica');
+  if (/^(sigue|continua|reanuda|dale play|play)( la musica)?$/.test(t)) return app.musica({ accion: 'seguir' }), listo('Dale.', 'musica');
+  if (/(para|deten|cancela|quita|termina) (el )?(pomodoro|modo enfoque|modo concentracion)/.test(t)) return app.detenerEnfoque(), listo('Pomodoro detenido.', 'modo_enfoque');
+  if (/(pomodoro|modo enfoque|modo concentracion|modo de enfoque)/.test(t) && !/(como|que es|cuanto|cuantos|falta)/.test(t)) {
+    const min = num(/(\d+) minutos?/, 25);
+    app.iniciarEnfoque(Math.min(180, min), 5, 4);
+    return listo(`Listo, pomodoro de ${min} minutos. ¿En qué vas a trabajar?`, 'modo_enfoque');
+  }
+  if (/(muestra|muestrame|ensename|ver|veo|cuales son|lee|leeme|que|mis) .*notas/.test(t) && !/(anota|guarda|agrega)/.test(t)) return app.mostrarNotas('notas'), listo('Aquí están tus notas.', 'mostrar_notas');
+  if (/(muestra|muestrame|ver|cuales son|que|mis) .*(tareas|pendientes)/.test(t) && !/(agrega|anota)/.test(t)) {
+    const r = app.verTareas();
+    return listo(r.pendientes.length ? `Tienes ${r.pendientes.length} pendientes.` : 'No tienes pendientes.', 'ver_tareas');
+  }
+  if (/(muestra|muestrame|ver|cuales son|que|mis) .*recordatorios/.test(t)) {
+    const r = app.verRecordatorios();
+    return listo(r.recordatorios.length ? `Tienes ${r.recordatorios.length} recordatorios.` : 'No tienes recordatorios.', 'recordatorio');
+  }
+  if (/^(que hora es|que horas son|dime la hora|me dices la hora)$/.test(t)) {
+    const r = app.mostrarHora();
+    return listo(`Son las ${r.hora}.`, 'mostrar_hora');
+  }
+  if (/^(cancela|quita|borra|para) (el|los) (timer|timers|temporizador|temporizadores)$/.test(t)) {
+    const r = app.cancelarTimer(/los/.test(t) ? 'todos' : '');
+    return listo(r.ok ? 'Cancelado.' : 'No hay timers.', 'temporizador');
+  }
+  return null;
+}
 
 // Letrero de "estoy haciendo algo" (con la cara de pensar y los puntitos).
 const HACIENDO = {
@@ -149,12 +193,12 @@ const app = {
       w.tarjetaVuela('musica', 'Música aleatoria', 'Spotify');
       return { ok: r !== 'ninguna', app: r };
     }
-    if (accion === 'reproducir' && N.permisoVolver && !N.permisoVolver() && !localStorage.getItem('troco.pidioVolver')) {
-      // Android solo deja que Troco vuelva a la pantalla después de Spotify con este permiso.
-      localStorage.setItem('troco.pidioVolver', '1');
-      toast('Para volver solo después de poner música, activa «Troco» en la pantalla que se abre y regresa.', 9000);
-      setTimeout(() => N.pedirPermisoVolver(), 2500);
-      return { ok: false, error: 'Primero hay que darme un permiso (se abrió en pantalla). Cuando lo actives, pídemelo otra vez.' };
+    if (accion === 'reproducir' && N.accesoMusica && !N.accesoMusica() && !localStorage.getItem('troco.pidioMusica')) {
+      // Con "acceso a notificaciones" Troco controla Spotify directo (busca y reproduce sin abrirlo).
+      localStorage.setItem('troco.pidioMusica', '1');
+      abrirAjustes();
+      setTimeout(() => document.querySelector('#seccionMusica')?.scrollIntoView({ behavior: 'smooth' }), 400);
+      return { ok: false, error: 'Para poner música bien necesito un permiso: te abrí los ajustes en la parte de Música, con los pasos. Después pídemela otra vez.' };
     }
     const r = N.musica(accion, String(consulta), tipo === 'aleatorio' ? '' : tipo, true);
     if (r === 'ninguna') return { ok: false, error: 'No encontré Spotify ni otra app de música en la tablet.' };
@@ -309,6 +353,28 @@ const app = {
     const n = antes - timers.lista.length;
     if (n) w.tarjetaVuela('borrado', n === 1 ? 'Temporizador cancelado' : `${n} temporizadores cancelados`);
     return { ok: n > 0, cancelados: n };
+  },
+  verRecordatorios() {
+    const lista = timers.lista.filter((t) => t.tipo === 'recordatorio').sort((a, b) => a.fin - b.fin);
+    w.panelHTML(
+      `Recordatorios (${lista.length})`,
+      lista.length
+        ? lista
+            .map(
+              (t, i) =>
+                `<div class="tarea" style="--i:${i}"><span>⏰</span><span>${w.esc(t.etiqueta)}<br><small class="ayuda">${w.esc(agenda.cuando(t.fin))}${t.repetir ? ' · 🔁 ' + w.esc(agenda.describir(t.repetir)) : ''}</small></span><button class="prio baja" data-borrar-rec="${t.id}">Borrar</button></div>`,
+            )
+            .join('')
+        : '<p class="p-vacio">No tienes recordatorios.</p>',
+      (e) => {
+        const id = e.target.dataset?.borrarRec;
+        if (id) {
+          app.cancelarTimer(id);
+          app.verRecordatorios();
+        }
+      },
+    );
+    return { ok: true, recordatorios: lista.map((t) => `${t.etiqueta} — ${agenda.cuando(t.fin)}${t.repetir ? ' (' + agenda.describir(t.repetir) + ')' : ''}`) };
   },
   verTimers() {
     const ahora = Date.now();
@@ -576,6 +642,11 @@ setInterval(() => {
   }
   w.pintarTrabajo(memoria.trabajoActual(), () => app.terminarTrabajo());
   w.pintarRelojes(timers.lista, app.cancelarTimer);
+  const nRec = timers.lista.filter((t) => t.tipo === 'recordatorio').length;
+  if (nRec !== refrescarInsignias.nRec) {
+    refrescarInsignias.nRec = nRec;
+    refrescarInsignias();
+  }
 
   // Estado de reposo: cara de enfoque si hay pomodoro, dormido si no.
   if (!sesion) cara.setEstado(timers.enfoque?.fase === 'trabajo' ? 'enfocado' : 'durmiendo');
@@ -610,7 +681,8 @@ function instrucciones() {
       '- "qué hora es" → mostrar_hora · "cómo está el clima" → clima\n' +
       '- "cancela el timer" → cancelar_temporizador · "cuánto falta" → ver_temporizadores\n' +
       '- Para acompañar emociones fuertes puedes usar poner_cara.',
-    'Sé proactivo: al iniciar un pomodoro pregúntale en qué va a trabajar y usa empezar_trabajo con eso; al terminar un bloque pregúntale cómo le fue.',
+    'Pomodoro / modo enfoque / concentrarse: llama modo_enfoque DE UNA (25 min, 5 de descanso, 4 bloques si no dice otra cosa) y DESPUÉS pregúntale en qué va a trabajar (si responde, usa empezar_trabajo). Nunca preguntes antes de arrancarlo.',
+    'Recordatorios: si dice qué y cuándo, créalo de una. Si no dijo si se repite, créalo una vez y pregunta si quiere que se repita. Si falta qué o cuándo, pregunta solo eso.',
     'Si una herramienta devuelve ok:false, dile a Cristian que NO se pudo y por qué (nunca digas que quedó listo). ' +
       'Para varias horas en un recordatorio usa "horas" (ej. pastilla 8 am y 8 pm todos los días → dias ["todos"], horas ["08:00","20:00"]).',
     'Después de usar una herramienta, confirma en una frase corta y natural (las tarjetas ya se ven en pantalla, no leas todo de nuevo). ' +
@@ -723,6 +795,7 @@ async function despertar(textoInicial = '', porVoz = false) {
       herramientas: acciones.declaraciones,
       ejecutar: acciones.ejecutar,
       nuevoTurno: acciones.nuevoTurno,
+      atajo,
       escucharEncima: ajustes.interrumpirConVoz !== false,
       on: {
         estado: (e) => sesion === s && cara.setEstado(e),
@@ -857,6 +930,7 @@ function abrirAjustes() {
   for (const k of ['nombre', 'personalidad', 'colorOjos', 'segundosParaDormir', 'ciudad', 'tonoVoz', 'velocidadVoz']) $('#' + k).value = ajustes[k];
   $('#mostrarSubtitulos').checked = ajustes.mostrarSubtitulos;
   $('#escuchaSiempre').checked = ajustes.escuchaSiempre;
+  pintarMusica();
   $('#motor').value = ajustes.motor;
   $('#claveClaude').value = localStorage.getItem('troco.clave.claude') || '';
   $('#modeloClaude').innerHTML = MODELOS_CLAUDE.map((m) => `<option value="${m.id}" ${m.id === ajustes.modeloClaude ? 'selected' : ''}>${m.nombre}</option>`).join('');
@@ -1024,6 +1098,23 @@ function mostrarMotor() {
 $('#motor').addEventListener('change', mostrarMotor);
 
 // ---------- Ajustes de conexiones ----------
+// ---------- Música: permisos ----------
+function pintarMusica() {
+  const N = window.TrocoNativo;
+  const est = $('#musicaEstado');
+  if (!N?.accesoMusica) {
+    est.textContent = 'Disponible en la app de Android (versión 5 o más nueva).';
+    return;
+  }
+  const a = N.accesoMusica();
+  const v = N.permisoVolver?.();
+  est.innerHTML = `${a ? '✅' : '❌'} Control de Spotify · ${v ? '✅' : '❌'} Volver a Troco`;
+}
+$('#musicaAcceso').addEventListener('click', () => window.TrocoNativo?.pedirAccesoMusica?.());
+$('#musicaRestringidos').addEventListener('click', () => window.TrocoNativo?.abrirInfoApp?.());
+$('#musicaVolver').addEventListener('click', () => window.TrocoNativo?.pedirPermisoVolver?.());
+document.addEventListener('visibilitychange', () => !document.hidden && $('#ajustes').open && pintarMusica());
+
 $('#probarClaude').addEventListener('click', async () => {
   const out = $('#resultadoClaude');
   out.textContent = 'Probando…';
@@ -1132,6 +1223,12 @@ async function responderTelegram(texto) {
   const acciones = crearAcciones(permisosEfectivos(), app);
   const tools = aOpenAI(accionesPara([texto, ...historialTelegram.filter((m) => m.role === 'user').slice(-1).map((m) => m.content)], acciones.declaraciones));
   const sistema = instrucciones() + '\n\nEste mensaje llegó por Telegram (Cristian te escribe desde el celular). Haz lo que pide con tus herramientas y responde por escrito, corto, puedes usar emojis.';
+  const rapido = await atajo(texto);
+  if (rapido) {
+    trabajando(null);
+    await telegram.enviar('✅ ' + rapido.decir);
+    return;
+  }
   historialTelegram.push({ role: 'user', content: texto });
   historialTelegram = historialTelegram.slice(-16);
   while (historialTelegram.length && historialTelegram[0].role !== 'user') historialTelegram.shift();

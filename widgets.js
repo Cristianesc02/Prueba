@@ -52,7 +52,7 @@ const ESTILO = {
   nota: { icono: '📝', titulo: 'Nota guardada', destino: '#ins-notas' },
   dato: { icono: '🧠', titulo: 'Lo recordaré', destino: '#ins-datos' },
   timer: { icono: '⏱', titulo: 'Temporizador', destino: '#relojes' },
-  recordatorio: { icono: '🔔', titulo: 'Recordatorio', destino: '#relojes' },
+  recordatorio: { icono: '🔔', titulo: 'Recordatorio', destino: '#ins-recordatorios' },
   tarea: { icono: '✅', titulo: 'Tarea agregada', destino: '#ins-tareas' },
   hecha: { icono: '🎉', titulo: 'Tarea hecha', destino: '#ins-tareas' },
   trabajo: { icono: '⏱', titulo: 'Midiendo tiempo', destino: '#trabajo' },
@@ -103,7 +103,11 @@ function mostrarTarjeta(tipo, texto, detalle) {
 }
 
 // ---------- Insignias (contador de notas y datos) ----------
-export function insignias(nNotas, nDatos, abrir, nTareas = 0) {
+export function insignias(nNotas, nDatos, abrir, nTareas = 0, nRecordatorios = 0) {
+  const r = $('#ins-recordatorios');
+  r.querySelector('b').textContent = nRecordatorios;
+  r.hidden = nRecordatorios === 0;
+  r.onclick = () => abrir('recordatorios');
   const n = $('#ins-notas');
   const d = $('#ins-datos');
   const t = $('#ins-tareas');
@@ -140,9 +144,11 @@ export { esc };
 // ---------- Temporizadores con anillo ----------
 const R = 26;
 const C = 2 * Math.PI * R;
-export function pintarRelojes(lista, cancelar) {
+export function pintarRelojes(todos, cancelar) {
   const cont = $('#relojes');
   const ahora = Date.now();
+  // En pantalla solo timers y recordatorios que suenan pronto; el resto vive en la insignia ⏰.
+  const lista = todos.filter((t) => t.tipo === 'timer' || t.fin - ahora < 10 * 60000);
   const ids = new Set(lista.map((t) => t.id));
   for (const el of [...cont.children]) if (!ids.has(el.dataset.id)) el.remove();
   for (const t of lista) {

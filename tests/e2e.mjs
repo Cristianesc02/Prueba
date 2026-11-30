@@ -211,9 +211,12 @@ await p2.addInitScript(() => {
   // Reconocimiento de voz simulado: "oye" una frase distinta cada vez.
   const frases = ['Troco, anota que el lunes llevo el carro al taller', '¿qué notas tengo?'];
   let n = 0;
+  window.__esperando = false; // después de hablar, Cristian espera la respuesta (silencio)
   window.SpeechRecognition = window.webkitSpeechRecognition = class {
     start() {
       setTimeout(() => this.onstart?.(), 10);
+      if (window.__esperando) return setTimeout(() => this.onend?.(), 100);
+      window.__esperando = true;
       const f = frases[n++];
       if (!f) return; // se queda escuchando en silencio
       setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: f }], { isFinal: true })] }), 300);
@@ -224,6 +227,7 @@ await p2.addInitScript(() => {
   };
   // Voz simulada.
   window.speechSynthesis.speak = (u) => {
+    window.__esperando = false;
     window.__dichos.push(u.text);
     setTimeout(() => u.onend?.(), 200);
   };
@@ -275,7 +279,7 @@ check('insignia de notas cuenta 1', (await p2.textContent('#ins-notas b')) === '
 await p2.waitForFunction(() => window.__dichos.length >= 3, null, { timeout: 10000 });
 const dichos = await p2.evaluate(() => window.__dichos);
 check('gratis: habla la respuesta por frases', dichos[0] === 'Listo parce.' && dichos[1] === 'Anotado lo del carro.', JSON.stringify(dichos));
-check('gratis: sigue la conversación sin tocar', dichos.some((d) => d.includes('taller el lunes')), JSON.stringify(dichos));
+check('gratis: sigue la conversación sin tocar ("¿qué notas tengo?" al instante)', dichos.some((d) => d.includes('taller el lunes') || d.includes('Aquí están tus notas')), JSON.stringify(dichos));
 const memG = await p2.evaluate(() => JSON.parse(localStorage.getItem('troco.memoria.v1')));
 check('gratis: guardó la nota', memG.notas[0]?.texto === 'Lunes: llevar el carro al taller');
 await p2.waitForFunction(() => document.querySelector('#cara').dataset.estado === 'escuchando');
@@ -523,8 +527,11 @@ check('Claude: devuelve su razonamiento intacto junto al resultado', pc[1].messa
 const al = await p7.evaluate(() => window.__alarmas);
 const dia = new Date(al[0]?.[1]);
 check('recordatorio semanal programado como alarma del sistema (lunes 9:00)', al.length === 1 && dia.getDay() === 1 && dia.getHours() === 9 && JSON.parse(al[0][4]).dias[0] === 1, JSON.stringify(al));
-await p7.waitForSelector('#relojes .reloj');
-check('el recordatorio repetido se ve con 🔁', (await p7.textContent('#relojes')).includes('🔁'));
+await p7.waitForSelector('#ins-recordatorios:not([hidden])');
+check('recordatorio lejano: no se queda en pantalla, va al contador ⏰', (await p7.textContent('#ins-recordatorios b')) === '1' && (await p7.$$('#relojes .reloj')).length === 0);
+await p7.click('#ins-recordatorios');
+check('al tocar ⏰ se ve la lista con 🔁', (await p7.textContent('.panel')).includes('🔁'));
+await p7.click('.panel .p-cabeza button');
 // Que suene ya (simulado) y avise por Telegram.
 await p7.evaluate(() => {
   const t = JSON.parse(localStorage.getItem('troco.timers.v2'));
@@ -534,7 +541,7 @@ await p7.evaluate(() => {
 await p7.reload();
 await p7.waitForSelector('.alarma', { timeout: 5000 });
 await p7.waitForTimeout(500);
-check('al sonar avisa por Telegram', telegramas.some((b) => new URLSearchParams(b).get('text').includes('Reunión de equipo')), JSON.stringify(telegramas));
+check('al sonar avisa por Telegram', telegramas.some((b) => (new URLSearchParams(b || '').get('text') || '').includes('Reunión de equipo')), JSON.stringify(telegramas));
 const t2 = await p7.evaluate(() => JSON.parse(localStorage.getItem('troco.timers.v2')).lista[0]);
 check('después de sonar se reprograma para el próximo lunes', t2 && new Date(t2.fin).getDay() === 1 && t2.fin > Date.now());
 
@@ -603,9 +610,11 @@ await p9.addInitScript(() => {
   const frases = ['recuérdame tomar la pastilla a las 8 de la mañana y a las 8 de la noche', 'cuéntame algo largo'];
   window.SpeechRecognition = class {
     start() {
-      const k = ++n;
       setTimeout(() => this.onstart?.(), 10);
+      if (window.__esperando && !window.__hablandoLargo) return setTimeout(() => this.onend?.(), 100);
+      const k = ++n;
       if (k <= 2 && frases[k - 1]) {
+        window.__esperando = true;
         setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: frases[k - 1] }], { isFinal: true })] }), 200);
         setTimeout(() => this.onend?.(), 300);
       } else if (window.__hablandoLargo && !window.__interrumpio) {
@@ -617,6 +626,7 @@ await p9.addInitScript(() => {
     abort() {}
   };
   window.speechSynthesis.speak = (u) => {
+    window.__esperando = false;
     window.__dichos.push(u.text);
     if (u.text.includes('Había una vez')) {
       window.__hablandoLargo = true;

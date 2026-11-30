@@ -30,6 +30,10 @@ import android.net.Uri;
 import android.app.SearchManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.content.ComponentName;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.view.KeyEvent;
 import android.webkit.WebResourceRequest;
 
@@ -297,6 +301,79 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ----- Control de Spotify por su sesión de música (como relojes y carros), sin abrirlo -----
+    boolean accesoMusica() {
+        String activos = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return activos != null && activos.contains(getPackageName());
+    }
+
+    private MediaController controlSpotify() {
+        if (!accesoMusica()) return null;
+        try {
+            MediaSessionManager msm = (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
+            for (MediaController c : msm.getActiveSessions(new ComponentName(this, TrocoNotis.class)))
+                if (SPOTIFY.equals(c.getPackageName())) return c;
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private Bundle extrasBusqueda(String q, String tipo) {
+        Bundle b = new Bundle();
+        if ("artista".equals(tipo)) { b.putString(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE); b.putString(MediaStore.EXTRA_MEDIA_ARTIST, q); }
+        else if ("album".equals(tipo)) { b.putString(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE); b.putString(MediaStore.EXTRA_MEDIA_ALBUM, q); }
+        else if ("cancion".equals(tipo)) { b.putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/audio"); b.putString(MediaStore.EXTRA_MEDIA_TITLE, q); }
+        else if ("playlist".equals(tipo)) { b.putString(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Playlists.ENTRY_CONTENT_TYPE); b.putString("android.intent.extra.playlist", q); }
+        return b;
+    }
+
+    /** Reproduce con la sesión de Spotify. Si Spotify no está abierto, lo abre, espera su sesión y vuelve a Troco. */
+    private boolean reproducirPorSesion(String q, String tipo, boolean volver) {
+        if (!accesoMusica() || !instalada(SPOTIFY)) return false;
+        MediaController c = controlSpotify();
+        if (c == null) {
+            try {
+                Intent li = getPackageManager().getLaunchIntentForPackage(SPOTIFY);
+                if (li == null) return false;
+                startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        final long limite = System.currentTimeMillis() + 12000;
+        Runnable intentar = new Runnable() {
+            @Override public void run() {
+                MediaController ctl = controlSpotify();
+                if (ctl == null) {
+                    if (System.currentTimeMillis() < limite) ui.postDelayed(this, 500);
+                    return;
+                }
+                if (q == null || q.isEmpty()) ctl.getTransportControls().play();
+                else ctl.getTransportControls().playFromSearch(q, extrasBusqueda(q, tipo));
+                ui.postDelayed(() -> {
+                    PlaybackState st = ctl.getPlaybackState();
+                    if (st == null || st.getState() != PlaybackState.STATE_PLAYING) ctl.getTransportControls().play();
+                    if (volver) ui.postDelayed(MainActivity.this::volverATroco, 800);
+                }, 2500);
+            }
+        };
+        ui.postDelayed(intentar, c == null ? 1500 : 0);
+        return true;
+    }
+
+    private boolean controlPorSesion(String accion) {
+        MediaController c = controlSpotify();
+        if (c == null) return false;
+        MediaController.TransportControls t = c.getTransportControls();
+        switch (accion) {
+            case "pausar": t.pause(); return true;
+            case "seguir": t.play(); return true;
+            case "siguiente": t.skipToNext(); return true;
+            case "anterior": t.skipToPrevious(); return true;
+            default: return false;
+        }
+    }
+
     private void teclaMultimedia(int codigo) {
         audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, codigo));
         audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, codigo));
@@ -429,6 +506,11 @@ public class MainActivity extends Activity {
                     case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: err = "busy"; break;
                     default: err = "aborted";
                 }
+                // Si el reconocedor quedó trabado, se crea uno nuevo para la próxima vez.
+                if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || e == SpeechRecognizer.ERROR_CLIENT || e == 11 /* SERVER_DISCONNECTED */) {
+                    try { reconocedor.destroy(); } catch (Exception ignored) { }
+                    reconocedor = null;
+                }
                 evento("oido", id, "error", err);
                 fin();
             }
@@ -451,6 +533,10 @@ public class MainActivity extends Activity {
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        // Que no corte al primer silencio corto (algunos reconocedores lo ignoran; la página además espera).
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L);
         silenciarBip(true);
         reconocedor.startListening(i);
     }
@@ -550,13 +636,15 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() {
-            return 4;
+            return 5;
         }
 
         @JavascriptInterface
         public String musica(String accion, String consulta, String tipo, boolean volver) {
             switch (accion) {
                 case "reproducir": {
+                    // Primero, por la sesión de Spotify (lo más confiable). Si no hay acceso, por la búsqueda de Android.
+                    if (reproducirPorSesion(consulta, tipo, volver)) return "spotify";
                     final boolean frio = !audio.isMusicActive();
                     String r = reproducir(consulta, tipo);
                     if ("ninguna".equals(r)) return r;
@@ -573,10 +661,10 @@ public class MainActivity extends Activity {
                 }
                 case "buscar":
                     return buscarEnSpotify(consulta);
-                case "pausar": teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PAUSE); return "ok";
-                case "seguir": teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PLAY); return "ok";
-                case "siguiente": teclaMultimedia(KeyEvent.KEYCODE_MEDIA_NEXT); return "ok";
-                case "anterior": teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS); return "ok";
+                case "pausar": if (!controlPorSesion("pausar")) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PAUSE); return "ok";
+                case "seguir": if (!controlPorSesion("seguir")) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PLAY); return "ok";
+                case "siguiente": if (!controlPorSesion("siguiente")) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_NEXT); return "ok";
+                case "anterior": if (!controlPorSesion("anterior")) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS); return "ok";
                 case "volumen": {
                     int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
                     int actual = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
@@ -600,6 +688,31 @@ public class MainActivity extends Activity {
 
         // Android solo deja que Troco vuelva a la pantalla (después de abrir Spotify) con el permiso
         // "Mostrar sobre otras apps".
+        @JavascriptInterface
+        public boolean accesoMusica() {
+            return MainActivity.this.accesoMusica();
+        }
+
+        @JavascriptInterface
+        public void pedirAccesoMusica() {
+            ui.post(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void abrirInfoApp() {
+            ui.post(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
         @JavascriptInterface
         public boolean permisoVolver() {
             return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this);

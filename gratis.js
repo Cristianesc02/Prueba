@@ -5,7 +5,8 @@ import { Reconocimiento, sintesis, Frase } from './nativo.js';
 import { pedirClaude } from './claude.js';
 import { accionesPara } from './tools.js';
 const GROQ = 'https://api.groq.com/openai/v1';
-const PREFERIDOS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'openai/gpt-oss-20b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'llama-3.1-8b-instant'];
+// Primero los rápidos; los que "razonan" (gpt-oss) después y con razonamiento bajo.
+const PREFERIDOS = ['llama-3.3-70b-versatile', 'moonshotai/kimi-k2-instruct', 'meta-llama/llama-4-scout-17b-16e-instruct', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
 const claveGroq = () => localStorage.getItem('troco.clave.groq') || '';
 let modeloGroq = null;
 let modelosGroq = []; // en orden de preferencia
@@ -71,6 +72,7 @@ export async function pedirLLM(messages, tools) {
       continue;
     }
     const body = { model: modelo, messages, temperature: 0.6, max_tokens: 400 };
+    if (/gpt-oss/.test(modelo)) body.reasoning_effort = 'low'; // responde más rápido
     if (tools?.length) body.tools = tools;
     try {
       const r = await fetch(`${GROQ}/chat/completions`, {
@@ -179,11 +181,26 @@ export class SesionGratis {
     this.#escuchar();
   }
 
-  #escuchar() {
+  // Escucha una frase. Al terminar no responde de una: espera un momento por si sigues hablando
+  // (Android corta en el primer silencio corto) y junta todo lo que digas.
+  #escuchar(acumulado = '') {
     if (!this.activa || this.hablando || this.pensando) return;
     const R = Reconocimiento();
     const rec = new R();
     this.rec = rec;
+    let espera = null;
+    if (acumulado) {
+      // Si la frase quedó "colgando" (termina en y, que, a las, para…), espera más.
+      const colgando = /\b(y|o|que|de|del|a|al|las|la|el|los|en|para|por|con|pero|porque|cuando|como|mas|tambien|entonces|luego|despues|osea|o sea|eh|este|mmm)$/.test(sinTildes(acumulado));
+      espera = setTimeout(() => {
+        if (this.rec !== rec) return;
+        this.rec = null;
+        try {
+          rec.abort();
+        } catch {}
+        this.#responder(acumulado);
+      }, colgando ? 4000 : 1600);
+    }
     rec.lang = 'es-CO'; // así entiende mejor el acento colombiano
     rec.interimResults = true;
     rec.continuous = false;
@@ -198,13 +215,14 @@ export class SesionGratis {
     rec.onsoundend = () => (this.sonido = false);
     rec.onresult = (e) => {
       this.ultimaActividad = Date.now();
+      clearTimeout(espera); // sigue hablando: no responder todavía
       let parcial = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         if (e.results[i].isFinal) final += e.results[i][0].transcript;
         else parcial += e.results[i][0].transcript;
       }
       const texto = (final + parcial).trim();
-      if (texto.startsWith(mostrado)) this.on.tuTexto(texto.slice(mostrado.length));
+      if (texto.startsWith(mostrado)) this.on.tuTexto((mostrado || !acumulado ? '' : ' ') + texto.slice(mostrado.length));
       else this.on.tuTexto(' ' + texto);
       mostrado = texto;
     };
@@ -219,13 +237,16 @@ export class SesionGratis {
       this.sonido = false;
       if (this.rec !== rec) return;
       this.rec = null;
-      if (final.trim()) this.#responder(final.trim());
+      clearTimeout(espera);
+      const todo = [acumulado, final.trim()].filter(Boolean).join(' ');
+      if (final.trim()) setTimeout(() => this.#escuchar(todo), 60); // ¿sigue hablando?
+      else if (acumulado) this.#responder(acumulado); // ya no dijo más: ahora sí responde
       else setTimeout(() => this.#escuchar(), 250);
     };
     try {
       rec.start();
     } catch {
-      setTimeout(() => this.#escuchar(), 500);
+      setTimeout(() => this.#escuchar(acumulado), 500);
     }
   }
 
@@ -234,6 +255,18 @@ export class SesionGratis {
     this.pensando = true;
     this.on.estado('pensando');
     this.on.trabajando?.('');
+    // Órdenes simples ("muéstrame las notas", "pausa", "pomodoro"): al instante, sin el modelo.
+    if (!esAviso && this.atajo) {
+      const r = await this.atajo(texto).catch(() => null);
+      if (r) {
+        this.historial.push({ role: 'user', content: texto }, { role: 'assistant', content: r.decir });
+        this.pensando = false;
+        this.on.trabajando?.(null);
+        await this.#decir(r.decir);
+        this.ultimaActividad = Date.now();
+        return this.#escuchar();
+      }
+    }
     this.historial.push({ role: 'user', content: texto });
     this.historial = this.historial.slice(-16);
     while (this.historial.length && this.historial[0].role !== 'user') this.historial.shift();

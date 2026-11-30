@@ -38,7 +38,7 @@ export const DECLARACIONES = {
     parameters: { type: 'OBJECT', properties: {} },
   },
   modo_enfoque: {
-    description: 'Inicia un pomodoro: bloques de enfoque con descansos, barra de progreso y alarma entre fases. minutos=0 lo detiene.',
+    description: 'Pomodoro / modo enfoque / concentración: arranca bloques de enfoque con descansos, barra de progreso y alarmas. Úsalo de una cuando lo pida. minutos=0 lo detiene.',
     parameters: {
       type: 'OBJECT',
       properties: {

@@ -24,6 +24,7 @@
       <button id="ins-notas" aria-label="Ver notas" hidden>📝 <b>0</b></button>
       <button id="ins-datos" aria-label="Ver lo que sé de ti" hidden>🧠 <b>0</b></button>
       <button id="ins-tareas" aria-label="Ver tareas" hidden>✅ <b>0</b></button>
+      <button id="ins-recordatorios" aria-label="Ver recordatorios" hidden>⏰ <b>0</b></button>
     </div>
     <svg id="cara" role="img" aria-hidden="true"></svg>
     <p id="subtitulo" aria-live="polite"></p>
@@ -79,6 +80,20 @@
         <button type="button" id="probar">Probar conexión</button>
         <p id="resultadoPrueba" class="ayuda"></p>
         </div>
+      </section>
+
+      <section id="seccionMusica">
+        <h2>Música (Spotify)</h2>
+        <p class="ayuda">Para que Troco busque y ponga la música directo en Spotify (sin abrirlo), dale estos permisos una sola vez:<br>
+        1. Toca <b>Dar control de la música</b> → busca <b>Troco</b> → actívalo.<br>
+        2. Si sale «Ajuste restringido» (Android lo hace con apps que no vienen de la Play Store): toca <b>Permitir ajustes restringidos</b> → arriba a la derecha <b>⋮</b> → <b>Permitir ajustes restringidos</b> → vuelve al paso 1.<br>
+        3. Toca <b>Permitir volver a Troco</b> → activa Troco (para que regrese a la pantalla si tuvo que abrir Spotify).</p>
+        <div class="botones">
+          <button type="button" id="musicaAcceso">🎵 Dar control de la música</button>
+          <button type="button" id="musicaRestringidos">Permitir ajustes restringidos</button>
+          <button type="button" id="musicaVolver">↩️ Permitir volver a Troco</button>
+        </div>
+        <p id="musicaEstado" class="ayuda"></p>
       </section>
 
       <section>
