@@ -1201,7 +1201,7 @@ setTimeout(async () => {
       b.textContent = '⬆️ Hay una versión nueva de Troco · Instalar';
       b.onclick = (e) => {
         e.stopPropagation();
-        if (N.abrirEnNavegador) N.abrirEnNavegador(new URL('troco.apk', location.href).href);
+        if (N.abrirEnNavegador) N.abrirEnNavegador(new URL(v.archivo || 'troco.apk', location.href).href);
         else toast('Abre cristianesc02.github.io/Prueba/troco.apk en Chrome para actualizar', 9000);
       };
       document.body.appendChild(b);
