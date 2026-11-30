@@ -3,7 +3,8 @@ import { Cara } from './face.js';
 import { memoria } from './memory.js';
 import { crearAcciones, DECLARACIONES } from './tools.js';
 import { SesionLive, listarModelos, elegirModeloVoz, elegirModeloTexto, resumir, traducirError } from './live.js';
-import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq } from './gratis.js';
+import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq, decirPrueba } from './gratis.js';
+import * as w from './widgets.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -44,88 +45,167 @@ function subtitulo(quien, texto) {
   el.textContent = (el.textContent + texto).slice(-220);
 }
 
-// ---------- Sonidos sin archivos ----------
-function campana() {
-  const ctx = new AudioContext();
-  [660, 880, 1320].forEach((f, i) => {
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.frequency.value = f;
-    g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.18);
-    g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + i * 0.18 + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.18 + 0.6);
-    o.connect(g).connect(ctx.destination);
-    o.start(ctx.currentTime + i * 0.18);
-    o.stop(ctx.currentTime + i * 0.18 + 0.7);
-  });
-  setTimeout(() => ctx.close(), 1500);
+// ---------- Temporizadores y pomodoro (sobreviven a recargar la página) ----------
+const KEY_TIMERS = 'troco.timers.v2';
+let timers;
+try {
+  timers = JSON.parse(localStorage.getItem(KEY_TIMERS)) || { lista: [], enfoque: null };
+} catch {
+  timers = { lista: [], enfoque: null };
+}
+const guardarTimers = () => localStorage.setItem(KEY_TIMERS, JSON.stringify(timers));
+const minTexto = (ms) => {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} segundos` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+};
+
+const AVISO = '[Aviso del sistema, no lo dijo Cristian] ';
+function avisoDeTroco(textoParaModelo, titulo, texto = '') {
+  w.alarma(titulo, texto);
+  cara.expresar('sorprendido', 2500);
+  if (sesion) sesion.avisar(AVISO + textoParaModelo);
 }
 
-// ---------- Temporizadores (sobreviven a recargar la página) ----------
-const KEY_TIMERS = 'troco.timers.v1';
-let timers = JSON.parse(localStorage.getItem(KEY_TIMERS) || '{"enfoque":null,"recordatorios":[]}');
-const guardarTimers = () => localStorage.setItem(KEY_TIMERS, JSON.stringify(timers));
-
-function avisoDeTroco(textoParaModelo, textoPantalla) {
-  campana();
-  toast(textoPantalla, 8000);
-  if (sesion) sesion.avisar(textoParaModelo);
-  else cara.expresar('sorprendido', 4000);
+function refrescarInsignias() {
+  const m = memoria.todo();
+  w.insignias(m.notas.length, m.datos.length, (tipo) => app.mostrarNotas(tipo));
 }
 
 const app = {
   cara,
-  iniciarEnfoque(min) {
-    timers.enfoque = Date.now() + min * 60000;
+  crearTimer(tipo, ms, etiqueta) {
+    const t = { id: 't' + Date.now().toString(36), tipo, etiqueta: String(etiqueta || '').slice(0, 60), inicio: Date.now(), fin: Date.now() + ms };
+    timers.lista.push(t);
     guardarTimers();
+    w.pintarRelojes(timers.lista, app.cancelarTimer);
+    w.tarjetaVuela(tipo, t.etiqueta || (tipo === 'timer' ? 'Temporizador' : 'Recordatorio'), `en ${minTexto(ms)}`);
+    cara.expresar('feliz', 1500);
+    return { ok: true, id: t.id, suena_en: minTexto(ms), nota: 'Ya se ve en pantalla.' };
+  },
+  cancelarTimer(etiquetaOId) {
+    const antes = timers.lista.length;
+    if (!etiquetaOId) timers.lista.pop();
+    else if (/^todos?$/i.test(etiquetaOId)) timers.lista = [];
+    else {
+      const q = String(etiquetaOId).toLowerCase();
+      timers.lista = timers.lista.filter((t) => t.id !== etiquetaOId && !t.etiqueta.toLowerCase().includes(q));
+    }
+    guardarTimers();
+    w.pintarRelojes(timers.lista, app.cancelarTimer);
+    const n = antes - timers.lista.length;
+    if (n) w.tarjetaVuela('borrado', n === 1 ? 'Temporizador cancelado' : `${n} temporizadores cancelados`);
+    return { ok: n > 0, cancelados: n };
+  },
+  verTimers() {
+    const ahora = Date.now();
+    return {
+      temporizadores: timers.lista.map((t) => ({ tipo: t.tipo, etiqueta: t.etiqueta, falta: minTexto(t.fin - ahora) })),
+      pomodoro: timers.enfoque ? { fase: timers.enfoque.fase, ciclo: `${timers.enfoque.ciclo} de ${timers.enfoque.ciclos}`, falta: minTexto(timers.enfoque.fin - ahora) } : null,
+    };
+  },
+  iniciarEnfoque(trabajo, descanso, ciclos) {
+    const ahora = Date.now();
+    timers.enfoque = { fase: 'trabajo', inicio: ahora, fin: ahora + trabajo * 60000, ciclo: 1, ciclos, trabajo, descanso };
+    guardarTimers();
+    cara.expresar('enfocado', 2500);
+    w.blip();
+    return { ok: true, bloques: ciclos, minutos: trabajo, descanso };
   },
   detenerEnfoque() {
+    const habia = !!timers.enfoque;
     timers.enfoque = null;
     guardarTimers();
+    return { ok: habia, estado: 'detenido' };
   },
-  programarRecordatorio(min, texto) {
-    timers.recordatorios.push({ en: Date.now() + min * 60000, texto });
-    guardarTimers();
+  mostrarNotas(tipo = 'notas', consulta = '') {
+    const m = memoria.todo();
+    let items = (tipo === 'datos' ? m.datos : m.notas).slice().reverse();
+    if (consulta) {
+      const ids = new Set(memoria.buscar(consulta).map((x) => x.id));
+      items = items.filter((x) => ids.has(x.id));
+    }
+    const lista = items.map((x) => ({ texto: x.texto, fecha: new Date(x.fecha).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) }));
+    w.panel(tipo === 'datos' ? `Lo que sé de ti (${lista.length})` : `Tus notas (${lista.length})`, lista, tipo === 'datos' ? 'Todavía no sé nada de ti.' : 'No tienes notas todavía.');
+    return { ok: true, en_pantalla: lista.length, items: lista.slice(0, 15).map((x) => x.texto) };
+  },
+  mostrarHora() {
+    w.mostrarReloj();
+    return { ok: true, hora: new Date().toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }) };
+  },
+  async clima(ciudad) {
+    const c = String(ciudad || ajustes.ciudad || '').trim();
+    if (!c) return { ok: false, error: 'No sé la ciudad. Pregúntale a Cristian cuál.' };
+    const geo = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=${encodeURIComponent(c)}`).then((r) => r.json());
+    const lugar = geo.results?.[0];
+    if (!lugar) return { ok: false, error: `No encontré la ciudad ${c}.` };
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lugar.latitude}&longitude=${lugar.longitude}&current=temperature_2m,apparent_temperature,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto`;
+    const d = await fetch(url).then((r) => r.json());
+    const COD = { 0: 'despejado', 1: 'casi despejado', 2: 'parcialmente nublado', 3: 'nublado', 45: 'niebla', 48: 'niebla', 51: 'llovizna', 53: 'llovizna', 55: 'llovizna fuerte', 61: 'lluvia leve', 63: 'lluvia', 65: 'lluvia fuerte', 80: 'chubascos', 81: 'chubascos', 82: 'aguacero', 95: 'tormenta', 96: 'tormenta con granizo', 99: 'tormenta con granizo' };
+    const info = {
+      ciudad: lugar.name,
+      temperatura: d.current.temperature_2m,
+      sensacion: d.current.apparent_temperature,
+      codigo: d.current.weather_code,
+      descripcion: COD[d.current.weather_code] || 'variable',
+      maxima: d.daily.temperature_2m_max[0],
+      minima: d.daily.temperature_2m_min[0],
+      lluvia: d.daily.precipitation_probability_max?.[0],
+    };
+    w.mostrarClima(info);
+    return { ok: true, ...info, nota: 'Ya se muestra en pantalla; resúmelo corto.' };
   },
   alUsarAccion(nombre, args, r) {
-    if (nombre === 'recordar_dato' && r.ok) toast('🧠 Lo recordaré');
-    if (nombre === 'guardar_nota' && r.ok) toast('📝 Nota guardada');
-    if ((nombre === 'recordar_dato' || nombre === 'guardar_nota') && !r.ok) toast('🔒 ' + r.error);
-    if (nombre === 'olvidar' && r.ok) toast('🗑 Borrado');
+    if (nombre === 'recordar_dato') r.ok ? w.tarjetaVuela('dato', args.dato) : w.tarjetaVuela('bloqueado', r.error);
+    if (nombre === 'guardar_nota') r.ok ? w.tarjetaVuela('nota', args.texto, args.etiqueta ? '#' + args.etiqueta : '') : w.tarjetaVuela('bloqueado', r.error);
+    if (nombre === 'olvidar' && r.ok) w.tarjetaVuela('borrado', 'Listo, lo olvidé');
+    if (['recordar_dato', 'guardar_nota'].includes(nombre) && r.ok) cara.expresar('feliz', 2000);
+    refrescarInsignias();
   },
 };
 
 setInterval(() => {
   const ahora = Date.now();
-  const el = $('#enfoque');
-  if (timers.enfoque) {
-    const resta = timers.enfoque - ahora;
-    if (resta <= 0) {
-      timers.enfoque = null;
-      guardarTimers();
-      el.hidden = true;
-      avisoDeTroco('[Aviso del sistema, no lo dijo Cristian] Terminó el modo enfoque. Felicítalo corto y pregúntale si toma un descanso.', '⏰ ¡Terminó el modo enfoque!');
-    } else {
-      const m = Math.floor(resta / 60000);
-      const s = Math.floor((resta % 60000) / 1000);
-      el.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-      el.hidden = false;
-    }
-  } else el.hidden = true;
 
-  const vencidos = timers.recordatorios.filter((r) => r.en <= ahora);
-  if (vencidos.length) {
-    timers.recordatorios = timers.recordatorios.filter((r) => r.en > ahora);
+  // Pomodoro: enfoque → descanso → enfoque… y al final, celebración.
+  const e = timers.enfoque;
+  if (e && e.fin <= ahora) {
+    if (e.fase === 'trabajo' && e.ciclo < e.ciclos) {
+      Object.assign(e, { fase: 'descanso', inicio: ahora, fin: ahora + e.descanso * 60000 });
+      avisoDeTroco(`Terminó el bloque ${e.ciclo} de enfoque. Dile corto que descanse ${e.descanso} minutos.`, '☕ ¡A descansar!', `Bloque ${e.ciclo} de ${e.ciclos} listo · ${e.descanso} min de descanso`);
+    } else if (e.fase === 'descanso') {
+      Object.assign(e, { fase: 'trabajo', inicio: ahora, fin: ahora + e.trabajo * 60000, ciclo: e.ciclo + 1 });
+      avisoDeTroco(`Terminó el descanso. Arranca el bloque ${e.ciclo} de ${e.ciclos}. Anímalo corto.`, '🍅 ¡De vuelta al enfoque!', `Bloque ${e.ciclo} de ${e.ciclos}`);
+    } else {
+      timers.enfoque = null;
+      avisoDeTroco(`Terminó todo el pomodoro (${e.ciclos} bloques). Felicítalo con entusiasmo y corto.`, '🎉 ¡Pomodoro completo!', `${e.ciclos} bloques de ${e.trabajo} min`);
+      setTimeout(() => cara.expresar('feliz', 5000), 2600);
+    }
     guardarTimers();
-    for (const r of vencidos) avisoDeTroco(`[Aviso del sistema, no lo dijo Cristian] Recuérdale ahora: ${r.texto}`, '⏰ ' + r.texto);
   }
+  w.pintarPomodoro(timers.enfoque, () => {
+    app.detenerEnfoque();
+    w.pintarPomodoro(null);
+  });
+
+  // Temporizadores y recordatorios.
+  const vencidos = timers.lista.filter((t) => t.fin <= ahora);
+  if (vencidos.length) {
+    timers.lista = timers.lista.filter((t) => t.fin > ahora);
+    guardarTimers();
+    for (const t of vencidos) {
+      if (t.tipo === 'recordatorio') avisoDeTroco(`Recuérdale ahora: ${t.etiqueta}`, '🔔 Recordatorio', t.etiqueta);
+      else avisoDeTroco(`Sonó el temporizador${t.etiqueta ? ' de ' + t.etiqueta : ''}. Avísale corto.`, '⏰ ¡Tiempo!', t.etiqueta);
+    }
+  }
+  w.pintarRelojes(timers.lista, app.cancelarTimer);
 
   // Estado de reposo: cara de enfoque si hay pomodoro, dormido si no.
-  if (!sesion) cara.setEstado(timers.enfoque ? 'enfocado' : 'durmiendo');
+  if (!sesion) cara.setEstado(timers.enfoque?.fase === 'trabajo' ? 'enfocado' : 'durmiendo');
 
   // Se duerme solo tras un rato sin que nadie hable (ahorra cuota y no deja el mic abierto).
   if (sesion && !sesion.estaHablando() && ahora - sesion.ultimaActividad > ajustes.segundosParaDormir * 1000) dormir();
 }, 500);
+refrescarInsignias();
 
 // ---------- Conversación ----------
 let sesion = null;
@@ -140,8 +220,21 @@ function instrucciones() {
     ajustes.personalidad.replaceAll('Troco', ajustes.nombre),
     `Tu nombre es ${ajustes.nombre}. Vives en una tablet como una cara animada; te comunicas solo por voz.`,
     `Fecha y hora actual: ${ahora}.`,
-    'Memoria: cuando Cristian te cuente algo de sí mismo que valga la pena, usa recordar_dato sin preguntar. ' +
-      'Cuando te dicte algo para guardar, usa guardar_nota. Nunca guardes contraseñas, claves, PIN ni números de tarjeta: dile que eso no lo guardas.',
+    'REGLA DE ORO: cuando Cristian te pida algo que tiene herramienta, LLAMA LA HERRAMIENTA de una vez, sin preguntar ni confirmar antes. ' +
+      'Nunca digas "listo", "anotado" o "puse el timer" si no llamaste la herramienta en ese mismo turno: no tienes otra forma de hacerlo.',
+    'Qué herramienta usar:\n' +
+      '- "pon un timer / temporizador / avísame en X minutos / cuenta X segundos" → temporizador\n' +
+      '- "recuérdame X en Y minutos" → recordatorio\n' +
+      '- "modo enfoque / pomodoro / quiero concentrarme" → modo_enfoque (por defecto 25 min, 5 de descanso, 4 bloques)\n' +
+      '- "anota / guarda / apunta / no se me olvide" → guardar_nota\n' +
+      '- "recuerda que yo... / me gusta / mi hermana se llama" → recordar_dato (sin preguntar)\n' +
+      '- "qué notas tengo / muéstrame las notas" → mostrar_notas · "qué sabes de mí" → mostrar_notas con tipo datos\n' +
+      '- "qué hora es" → mostrar_hora · "cómo está el clima" → clima\n' +
+      '- "cancela el timer" → cancelar_temporizador · "cuánto falta" → ver_temporizadores\n' +
+      '- Para acompañar emociones fuertes puedes usar poner_cara.',
+    'Después de usar una herramienta, confirma en una frase corta y natural (las tarjetas ya se ven en pantalla, no leas todo de nuevo). ' +
+      'Nunca guardes contraseñas, claves, PIN ni números de tarjeta: dile que eso no lo guardas.',
+    'Habla para ser escuchado: sin emojis, sin listas, sin markdown, frases cortas.',
     'Los mensajes que empiezan con "[Aviso del sistema" son avisos de la app, no palabras de Cristian.',
     mem ? `--- MEMORIA ---\n${mem}` : 'Todavía no tienes nada guardado sobre Cristian.',
   ].join('\n\n');
@@ -162,6 +255,7 @@ async function despertar() {
   }
   conectando = true;
   $('#pista').hidden = true;
+  cara.despertar();
   cara.setEstado('pensando');
   document.documentElement.requestFullscreen?.().catch(() => {});
   try {
@@ -179,6 +273,8 @@ async function despertar() {
       modelo,
       voz: ajustes.voz,
       vozSistema: ajustes.vozSistema,
+      tonoVoz: ajustes.tonoVoz,
+      velocidadVoz: ajustes.velocidadVoz,
       instrucciones: instrucciones(),
       herramientas: acciones.declaraciones,
       ejecutar: acciones.ejecutar,
@@ -235,7 +331,7 @@ async function dormir() {
   $('#pista').hidden = false;
   cara.nivelVoz = () => 0;
   cara.nivelMic = () => 0;
-  cara.setEstado(timers.enfoque ? 'enfocado' : 'durmiendo');
+  cara.setEstado(timers.enfoque?.fase === 'trabajo' ? 'enfocado' : 'durmiendo');
   soltarPantalla();
   // Resumen de la conversación para la memoria (en segundo plano).
   const texto = transcripcion.map((l) => `${l.quien}: ${l.texto.trim()}`).join('\n');
@@ -281,7 +377,7 @@ $('#engranaje').addEventListener('click', abrirAjustes);
 function abrirAjustes() {
   dormir();
   $('#clave').value = clave();
-  for (const k of ['nombre', 'personalidad', 'colorOjos', 'segundosParaDormir']) $('#' + k).value = ajustes[k];
+  for (const k of ['nombre', 'personalidad', 'colorOjos', 'segundosParaDormir', 'ciudad', 'tonoVoz', 'velocidadVoz']) $('#' + k).value = ajustes[k];
   $('#mostrarSubtitulos').checked = ajustes.mostrarSubtitulos;
   $('#motor').value = ajustes.motor;
   $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
@@ -315,6 +411,7 @@ function pintarMemoria() {
           .join('')
       : '<p class="ayuda">Nada todavía.</p>');
   $('#memoria').innerHTML = grupo('Datos sobre ti', m.datos) + grupo('Notas', m.notas) + grupo('Resúmenes de conversaciones', m.resumenes);
+  refrescarInsignias();
 }
 
 $('#memoria').addEventListener('click', (e) => {
@@ -343,6 +440,14 @@ $('#probar').addEventListener('click', async () => {
   }
 });
 
+$('#probarVoz').addEventListener('click', () =>
+  decirPrueba(`Hola parce, soy ${$('#nombre').value || 'Troco'}. Así sueno ahora. ¿Te gusta?`, {
+    vozSistema: $('#vozSistema').value,
+    tonoVoz: +$('#tonoVoz').value,
+    velocidadVoz: +$('#velocidadVoz').value,
+  }),
+);
+
 $('#probarGroq').addEventListener('click', async () => {
   const out = $('#resultadoGroq');
   out.textContent = 'Probando…';
@@ -369,6 +474,9 @@ $('#form').addEventListener('submit', (e) => {
     voz: $('#voz').value,
     motor: $('#motor').value,
     vozSistema: $('#vozSistema').value,
+    tonoVoz: +$('#tonoVoz').value,
+    velocidadVoz: +$('#velocidadVoz').value,
+    ciudad: $('#ciudad').value.trim(),
     modelo: $('#modelo').value,
     colorOjos: $('#colorOjos').value,
     segundosParaDormir: Math.max(10, +$('#segundosParaDormir').value || DEFAULTS.segundosParaDormir),

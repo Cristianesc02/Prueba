@@ -23,13 +23,47 @@ export const DECLARACIONES = {
     description: 'Borra un dato, nota o resumen por su id (el que aparece entre corchetes). Confirma con Cristian antes si no fue explícito.',
     parameters: { type: 'OBJECT', properties: { id: S('El id, por ejemplo n1abc23.') }, required: ['id'] },
   },
+  temporizador: {
+    description: 'Pone un temporizador (timer) con cuenta regresiva visible en pantalla y alarma al terminar. Úsalo para "pon un timer", "avísame en X minutos", "cuenta X segundos".',
+    parameters: {
+      type: 'OBJECT',
+      properties: { minutos: { type: 'NUMBER', description: 'Minutos (puede ser 0 si solo hay segundos).' }, segundos: { type: 'INTEGER', description: 'Segundos adicionales.' }, etiqueta: S('Nombre corto: "pasta", "descanso"...') },
+    },
+  },
+  cancelar_temporizador: {
+    description: 'Cancela temporizadores o recordatorios. Sin etiqueta cancela el más reciente; con etiqueta "todos" los cancela todos.',
+    parameters: { type: 'OBJECT', properties: { etiqueta: S('Cuál cancelar (o "todos").') } },
+  },
+  ver_temporizadores: {
+    description: 'Dice qué temporizadores, recordatorios y pomodoro están activos y cuánto les falta.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
   modo_enfoque: {
-    description: 'Inicia (o detiene con minutos=0) un modo enfoque tipo pomodoro: cara concentrada y cuenta regresiva en pantalla. Al terminar, Troco avisa.',
-    parameters: { type: 'OBJECT', properties: { minutos: { type: 'INTEGER', description: 'Duración en minutos (por defecto 25). 0 para detenerlo.' } } },
+    description: 'Inicia un pomodoro: bloques de enfoque con descansos, barra de progreso y alarma entre fases. minutos=0 lo detiene.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        minutos: { type: 'INTEGER', description: 'Minutos de enfoque por bloque (por defecto 25). 0 para detenerlo.' },
+        descanso: { type: 'INTEGER', description: 'Minutos de descanso entre bloques (por defecto 5).' },
+        ciclos: { type: 'INTEGER', description: 'Cuántos bloques de enfoque (por defecto 4).' },
+      },
+    },
   },
   recordatorio: {
-    description: 'Programa un recordatorio dentro de X minutos. Solo funciona mientras la app de Troco esté abierta en la tablet.',
-    parameters: { type: 'OBJECT', properties: { minutos: { type: 'INTEGER', description: 'En cuántos minutos.' }, texto: S('Qué hay que recordar.') }, required: ['minutos', 'texto'] },
+    description: 'Programa un recordatorio con texto dentro de X minutos (alarma en pantalla y Troco lo dice). Solo funciona con la app abierta.',
+    parameters: { type: 'OBJECT', properties: { minutos: { type: 'NUMBER', description: 'En cuántos minutos.' }, texto: S('Qué hay que recordar.') }, required: ['minutos', 'texto'] },
+  },
+  mostrar_notas: {
+    description: 'Muestra en pantalla las notas guardadas como post-its (o lo que sabes de Cristian con tipo="datos"). Úsalo cuando pida ver, leer o repasar sus notas.',
+    parameters: { type: 'OBJECT', properties: { tipo: S('notas o datos', { enum: ['notas', 'datos'] }), consulta: S('Filtrar por palabras (opcional).') } },
+  },
+  mostrar_hora: {
+    description: 'Muestra un reloj grande con la hora y la fecha.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  clima: {
+    description: 'Consulta el clima actual y de hoy de una ciudad y lo muestra en pantalla.',
+    parameters: { type: 'OBJECT', properties: { ciudad: S('Ciudad. Si no la dice, usa la de los ajustes.') } },
   },
   poner_cara: {
     description: 'Cambia tu expresión por unos segundos para acompañar lo que dices.',
@@ -46,20 +80,27 @@ export function crearAcciones(permisos, app) {
     guardar_nota: ({ texto, etiqueta }) => memoria.guardarNota(texto, etiqueta),
     buscar_notas: ({ consulta }) => ({ resultados: memoria.buscar(consulta) }),
     olvidar: ({ id }) => memoria.olvidar(id),
-    modo_enfoque: ({ minutos = 25 }) => {
+    temporizador: ({ minutos = 0, segundos = 0, etiqueta = '' }) => {
+      const ms = (Number(minutos) || 0) * 60000 + (Number(segundos) || 0) * 1000;
+      if (ms < 1000 || ms > 24 * 3600000) return { ok: false, error: 'Duración no válida.' };
+      return app.crearTimer('timer', ms, etiqueta);
+    },
+    cancelar_temporizador: ({ etiqueta }) => app.cancelarTimer(etiqueta),
+    ver_temporizadores: () => app.verTimers(),
+    modo_enfoque: ({ minutos = 25, descanso = 5, ciclos = 4 }) => {
       const m = Math.max(0, Math.min(180, Math.round(Number(minutos) || 0)));
-      if (m === 0) {
-        app.detenerEnfoque();
-        return { ok: true, estado: 'detenido' };
-      }
-      app.iniciarEnfoque(m);
-      return { ok: true, minutos: m };
+      if (m === 0) return app.detenerEnfoque();
+      const d = Math.max(1, Math.min(60, Math.round(Number(descanso) || 5)));
+      const c = Math.max(1, Math.min(12, Math.round(Number(ciclos) || 4)));
+      return app.iniciarEnfoque(m, d, c);
     },
     recordatorio: ({ minutos, texto }) => {
-      const m = Math.max(1, Math.min(24 * 60, Math.round(Number(minutos) || 1)));
-      app.programarRecordatorio(m, String(texto));
-      return { ok: true, minutos: m, nota: 'Suena solo si la app sigue abierta.' };
+      const ms = Math.max(5000, Math.min(24 * 3600000, (Number(minutos) || 1) * 60000));
+      return app.crearTimer('recordatorio', ms, String(texto));
     },
+    mostrar_notas: ({ tipo = 'notas', consulta = '' }) => app.mostrarNotas(tipo, consulta),
+    mostrar_hora: () => app.mostrarHora(),
+    clima: ({ ciudad }) => app.clima(ciudad),
     poner_cara: ({ expresion }) => ({ ok: EXPRESIONES[expresion] ? app.cara.expresar(expresion) : false }),
   };
 

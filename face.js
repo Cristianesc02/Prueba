@@ -28,7 +28,12 @@ export class Cara {
     this.nivelMic = () => 0; // amplitud de tu voz (0..1)
     this.parpadeo = 1;
     this.mirada = { x: 0, y: 0 };
+    this.ajuste = null; // lo que cambia una rutina de juego (sobre la expresión base)
+    this.guino = [1, 1]; // apertura por ojo (para guiños / espiar con un ojo)
+    this.g = [1, 1];
+    this.rutinaId = 0;
     this.#construir();
+    this.#programarJuegos();
     this.#programarParpadeo();
     this.#programarMirada();
     requestAnimationFrame(this.#frame);
@@ -39,6 +44,7 @@ export class Cara {
   }
 
   setEstado(nombre) {
+    if (nombre !== this.base) this.#cortarRutina();
     this.base = nombre;
     this.svg.dataset.estado = nombre;
   }
@@ -49,6 +55,114 @@ export class Cara {
     clearTimeout(this._t);
     this._t = setTimeout(() => (this.temporal = null), ms);
     return true;
+  }
+
+  // Brinco de despertar (cuando lo tocas).
+  despertar() {
+    this.#cortarRutina();
+    this.#clase('salta', 700);
+    this.expresar('sorprendido', 500);
+  }
+
+  // ---------- Juegos mientras duerme (estilo robots de escritorio) ----------
+  #cortarRutina() {
+    this.rutinaId++;
+    this.ajuste = null;
+    this.guino = [1, 1];
+    this.svg.classList.remove('estira', 'cabecea', 'salta');
+  }
+
+  #clase(nombre, ms) {
+    this.svg.classList.remove(nombre);
+    void this.svg.getBoundingClientRect();
+    this.svg.classList.add(nombre);
+    setTimeout(() => this.svg.classList.remove(nombre), ms);
+  }
+
+  simbolo(texto, x, y, clase = 'flota') {
+    const t = document.createElementNS(NS, 'text');
+    t.setAttribute('x', x);
+    t.setAttribute('y', y);
+    t.setAttribute('class', 'simbolo ' + clase);
+    t.textContent = texto;
+    this.svg.appendChild(t);
+    setTimeout(() => t.remove(), 2600);
+  }
+
+  // Cada paso: { a: ajustes de cara, g: [ojoIzq, ojoDer], c: clase CSS, s: [símbolo, x, y], ms }
+  async #jugar(pasos) {
+    const id = ++this.rutinaId;
+    for (const p of pasos) {
+      if (id !== this.rutinaId || this.base !== 'durmiendo') return;
+      this.ajuste = p.a ? { ...EXPRESIONES.durmiendo, ...p.a } : null;
+      this.guino = p.g || [1, 1];
+      if (p.c) this.#clase(p.c, p.ms + 200);
+      if (p.s) this.simbolo(...p.s);
+      await new Promise((r) => setTimeout(r, p.ms));
+    }
+    if (id === this.rutinaId) {
+      this.ajuste = null;
+      this.guino = [1, 1];
+    }
+  }
+
+  static RUTINAS = {
+    bostezo: [
+      { a: { open: 0.25, mw: 26, mo: 18, mc: 0, lookY: -0.3 }, ms: 500 },
+      { a: { open: 0.15, mw: 34, mo: 38, mc: 0, lookY: -0.4 }, c: 'estira', ms: 1300 },
+      { a: { open: 0.05, mw: 22, mo: 0, mc: 4 }, ms: 600 },
+    ],
+    espiar: [
+      { a: { open: 0.7, lookX: 0 }, g: [0.08, 1], ms: 500 },
+      { a: { open: 0.7, lookX: -0.9 }, g: [0.08, 1], ms: 900 },
+      { a: { open: 0.7, lookX: 0.9 }, g: [0.08, 1], ms: 900 },
+      { a: { open: 0.05 }, ms: 400 },
+    ],
+    sueno: [
+      { a: { open: 0.05, mw: 46, mc: 16 }, s: ['♥', 285, 85], ms: 900 },
+      { a: { open: 0.05, mw: 50, mc: 18 }, s: ['♥', 310, 95], ms: 1500 },
+    ],
+    silbar: [
+      { a: { open: 0.45, lookY: -0.8, lookX: 0.4, mw: 14, mo: 10, mc: 0 }, s: ['♪', 228, 225], ms: 700 },
+      { a: { open: 0.45, lookY: -0.8, lookX: -0.4, mw: 14, mo: 12, mc: 0 }, s: ['♫', 236, 210], ms: 700 },
+      { a: { open: 0.45, lookY: -0.8, lookX: 0.2, mw: 14, mo: 10, mc: 0 }, s: ['♪', 230, 220], ms: 900 },
+      { a: { open: 0.05 }, ms: 400 },
+    ],
+    cabeceo: [
+      { a: { open: 0.05, lookY: 0.6 }, c: 'cabecea', ms: 1400 },
+      { a: { open: 0.55, lookY: -0.2 }, ms: 500 },
+      { a: { open: 0.05 }, ms: 500 },
+    ],
+    estirarse: [
+      { a: { open: 0.3, mw: 30, mo: 6, mc: 6 }, ms: 400 },
+      { a: { open: 1.15, smile: 0.4, mw: 70, mo: 10, mc: 18 }, c: 'estira', ms: 1200 },
+      { a: { open: 0.05, mc: 6 }, ms: 500 },
+    ],
+    ronquido: [
+      { a: { open: 0.05, mw: 18, mo: 8, mc: 0 }, s: ['○', 222, 250, 'burbuja'], ms: 2000 },
+      { a: { open: 0.05 }, ms: 400 },
+    ],
+    curioso: [
+      { a: { open: 0.4, lookX: 0.8, lookY: 0.5 }, ms: 700 },
+      { a: { open: 0.6, lookX: 0.8, lookY: 0.5 }, s: ['?', 330, 80], ms: 1100 },
+      { a: { open: 0.05 }, ms: 500 },
+    ],
+  };
+
+  #programarJuegos() {
+    const sig = () =>
+      setTimeout(() => {
+        if (this.base === 'durmiendo' && !this.temporal && !document.hidden) {
+          const nombres = Object.keys(Cara.RUTINAS);
+          this.#jugar(Cara.RUTINAS[nombres[Math.floor(Math.random() * nombres.length)]]);
+        }
+        sig();
+      }, 6000 + Math.random() * 10000);
+    sig();
+  }
+
+  jugarYa(nombre) {
+    return this.#jugar(Cara.RUTINAS[nombre]);
   }
 
   #construir() {
@@ -96,7 +210,9 @@ export class Cara {
   }
 
   #frame = (t) => {
-    const obj = { ...EXPRESIONES[this.temporal || this.base] };
+    const obj = { ...(this.temporal ? EXPRESIONES[this.temporal] : this.ajuste || EXPRESIONES[this.base]) };
+    this.g = this.g.map((v, i) => lerp(v, this.guino[i], 0.2));
+    this.svg.classList.toggle('juega', !!this.ajuste && this.ajuste.open > 0.2);
     const voz = this.nivelVoz();
     if (this.base === 'hablando') {
       obj.mo = Math.min(42, voz * 70);
@@ -117,9 +233,9 @@ export class Cara {
     const p = this.p;
     const w = 78;
     const hMax = 112;
-    const h = Math.max(4, hMax * p.open * this.parpadeo);
     const cy = 130 + p.lookY * 14;
     this.ojos.forEach((o, i) => {
+      const h = Math.max(4, hMax * p.open * this.parpadeo * this.g[i]);
       const cx = o.cx + p.lookX * 18;
       const x = cx - w / 2;
       const y = cy - h / 2;

@@ -11,6 +11,9 @@ export const DEFAULTS = {
     'buen humor; puedes decir "parce" de vez en cuando, sin exagerar. Respondes corto (1 a 3 ' +
     'frases) salvo que te pidan más detalle. Si no sabes algo, lo dices.',
   colorOjos: '#7cf7ff',
+  ciudad: '', // para el clima, si no dices cuál
+  tonoVoz: 0.9, // modo gratis: <1 más grave, >1 más agudo
+  velocidadVoz: 1.05,
   modelo: 'auto', // 'auto' = Troco elige el mejor modelo de voz en vivo disponible para tu clave
   segundosParaDormir: 45, // sin hablar este tiempo, Troco cierra el micrófono y se duerme
   mostrarSubtitulos: true,
@@ -21,8 +24,14 @@ export const DEFAULTS = {
     guardar_nota: 'on',
     buscar_notas: 'on',
     olvidar: 'on',
+    temporizador: 'on',
+    cancelar_temporizador: 'on',
+    ver_temporizadores: 'on',
     modo_enfoque: 'on',
     recordatorio: 'on',
+    mostrar_notas: 'on',
+    mostrar_hora: 'on',
+    clima: 'on',
     poner_cara: 'on',
   },
 };

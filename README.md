@@ -21,7 +21,25 @@ Asistente personal con cara animada para la tablet. Le hablas, te responde con v
 | Tocas mientras escucha | Se duerme y cierra el micrófono |
 | No dices nada por 45 s | Se duerme solo |
 
-Prueba: "Troco, recuerda que me gusta el café sin azúcar", "anota que mañana llamo al banco", "modo enfoque 25 minutos", "recuérdame en 10 minutos sacar la ropa", "¿qué notas tengo?".
+Qué le puedes pedir:
+
+| Para | Dile, por ejemplo | Qué ves |
+|---|---|---|
+| Timer | "pon un timer de 10 minutos para la pasta", "cuenta 30 segundos" | Reloj con anillo arriba a la derecha y alarma al terminar |
+| Pomodoro | "modo enfoque", "pomodoro de 50 minutos con 10 de descanso, 3 veces" | Barra arriba con la fase y los ciclos; alarmas entre bloques |
+| Recordatorio | "recuérdame en 20 minutos sacar la ropa" | Reloj 🔔 y alarma con el texto |
+| Cancelar / consultar | "cancela el timer", "¿cuánto falta?" | El reloj se borra / te dice el tiempo |
+| Notas | "anota que el lunes llevo el carro al taller" | Post-it que vuela al contador 📝 |
+| Ver notas | "¿qué notas tengo?", "muéstrame las notas del carro" | Post-its en pantalla (o toca 📝) |
+| Recordar de ti | "recuerda que me gusta el café sin azúcar" | Tarjeta morada que vuela al 🧠 |
+| Qué sabe de ti | "¿qué sabes de mí?" | Tarjetas con lo que sabe (o toca 🧠) |
+| Olvidar | "olvida lo del café" | Tarjeta de borrado |
+| Hora | "¿qué hora es?" | Reloj gigante |
+| Clima | "¿cómo está el clima en Medellín?" | Tarjeta con temperatura, máx/mín y lluvia |
+| Caras | "pon cara de sorprendido" | Cambia de expresión |
+| Conversar | Cualquier pregunta | Responde con voz y subtítulos |
+
+Mientras duerme, juega solo: bosteza, espía con un ojo, sueña con corazones, silba, cabecea, se estira y ronca con burbujas.
 
 ## Personalizar
 

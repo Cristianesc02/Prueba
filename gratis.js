@@ -76,15 +76,29 @@ export function vocesDelSistema() {
   return speechSynthesis.getVoices().filter((v) => v.lang?.toLowerCase().startsWith('es'));
 }
 
-function elegirVoz(nombre) {
+// Las voces de Google en español de EE. UU. suelen ser las más naturales en Android.
+export function elegirVoz(nombre) {
   const voces = vocesDelSistema();
+  const buena = (v) => /google|natural|neural|online/i.test(v.name);
   return (
     voces.find((v) => v.name === nombre) ||
-    voces.find((v) => /es[-_]CO/i.test(v.lang)) ||
-    voces.find((v) => /es[-_](US|MX|419)/i.test(v.lang)) ||
+    voces.find((v) => /es[-_]US/i.test(v.lang) && buena(v)) ||
+    voces.find((v) => /es[-_]US/i.test(v.lang)) ||
+    voces.find((v) => /es[-_](CO|MX|419)/i.test(v.lang)) ||
     voces[0] ||
     null
   );
+}
+
+export function decirPrueba(texto, { vozSistema, tonoVoz = 0.9, velocidadVoz = 1.05 } = {}) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(texto);
+  const v = elegirVoz(vozSistema);
+  if (v) u.voice = v;
+  u.lang = v?.lang || 'es-US';
+  u.pitch = tonoVoz;
+  u.rate = velocidadVoz;
+  speechSynthesis.speak(u);
 }
 
 export class SesionGratis {
@@ -125,7 +139,7 @@ export class SesionGratis {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
     const rec = new R();
     this.rec = rec;
-    rec.lang = 'es-CO';
+    rec.lang = 'es-CO'; // así entiende mejor el acento colombiano
     rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 1;
@@ -215,7 +229,7 @@ export class SesionGratis {
   }
 
   #decir(texto) {
-    const limpio = texto.replace(/[*_#`>]+/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1');
+    const limpio = texto.replace(/[*_#`>]+/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1').replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').trim();
     const frases = limpio.match(/[^.!?¿¡]+[.!?]*|[¿¡][^?!]+[?!]/g) || [limpio];
     const voz = elegirVoz(this.vozSistema);
     this.hablando = true;
@@ -238,8 +252,9 @@ export class SesionGratis {
       for (const f of frases.map((x) => x.trim()).filter(Boolean)) {
         const u = new SpeechSynthesisUtterance(f);
         if (voz) u.voice = voz;
-        u.lang = voz?.lang || 'es-CO';
-        u.rate = 1.05;
+        u.lang = voz?.lang || 'es-US';
+        u.rate = this.velocidadVoz ?? 1.05;
+        u.pitch = this.tonoVoz ?? 0.9;
         u.onboundary = () => (this.pulso = 0.35);
         u.onend = fin;
         u.onerror = fin;

@@ -133,7 +133,7 @@ await page.waitForFunction(() => window.__setup);
 const setup = await page.evaluate(() => window.__setup);
 check('setup usa el modelo elegido', setup.model === 'models/gemini-x-flash-native-audio', setup.model);
 check('setup pide audio y voz', setup.generationConfig.responseModalities[0] === 'AUDIO' && setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName === 'Puck');
-check('setup declara acciones', setup.tools[0].functionDeclarations.length === 7);
+check('setup declara acciones', setup.tools[0].functionDeclarations.length === 13);
 check('setup lleva personalidad', setup.systemInstruction.parts[0].text.includes('colombiano'));
 await page.waitForSelector('#mic:not([hidden])');
 check('indicador de micrófono visible', true);
@@ -177,11 +177,13 @@ await page.click('#escena', { position: { x: 640, y: 400 } });
 
 // Modo enfoque y expresiones.
 await page.evaluate(() => {
-  localStorage.setItem('troco.timers.v1', JSON.stringify({ enfoque: Date.now() + 25 * 60000, recordatorios: [] }));
+  const t = Date.now();
+  localStorage.setItem('troco.timers.v2', JSON.stringify({ lista: [], enfoque: { fase: 'trabajo', inicio: t, fin: t + 25 * 60000, ciclo: 2, ciclos: 4, trabajo: 25, descanso: 5 } }));
 });
 await page.reload();
 await page.waitForTimeout(1200);
-check('modo enfoque muestra cuenta regresiva', /^2[45]:\d\d$/.test(await page.textContent('#enfoque')));
+check('pomodoro muestra cuenta regresiva', /^2[45]:\d\d$/.test(await page.textContent('#pomodoro .p-tiempo')));
+check('pomodoro muestra ciclos (2 de 4)', (await page.locator('#pomodoro .p-ciclos i.hecho').count()) === 1 && (await page.locator('#pomodoro .p-ciclos i.actual').count()) === 1);
 check('cara enfocada', (await page.getAttribute('#cara', 'data-estado')) === 'enfocado');
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/5-enfoque.png` });
 
@@ -231,10 +233,14 @@ await p2.route('https://api.groq.com/openai/v1/chat/completions', async (r) => {
   if (llamadas === 1) {
     check('gratis: manda acciones en formato OpenAI', body.tools?.[0]?.function?.parameters?.type === 'object');
     check('gratis: lleva personalidad', body.messages[0].content.includes('colombiano'));
-    return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'guardar_nota', arguments: '{"texto":"Lunes: llevar el carro al taller"}' } }] } }] } });
+    return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [
+      { id: 't1', type: 'function', function: { name: 'guardar_nota', arguments: '{"texto":"Lunes: llevar el carro al taller"}' } },
+      { id: 't2', type: 'function', function: { name: 'temporizador', arguments: '{"minutos":0,"segundos":3,"etiqueta":"prueba"}' } },
+    ] } }] } });
   }
   if (ultimo.role === 'tool') return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Listo parce. Anotado lo del carro.' } }] } });
   if (body.messages[0].content.startsWith('Resume')) return r.fulfill({ json: { choices: [{ message: { content: 'Cristian anotó llevar el carro al taller.' } }] } });
+  if (ultimo.content?.includes('notas tengo')) return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 't3', type: 'function', function: { name: 'mostrar_notas', arguments: '{}' } }] } }] } });
   return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Tienes una: llevar el carro al taller el lunes.' } }] } });
 });
 await p2.goto(URL_APP);
@@ -247,6 +253,20 @@ await p2.waitForSelector('#resultadoGroq:has-text("Funciona")');
 check('gratis: probar conexión elige llama', (await p2.textContent('#resultadoGroq')).includes('llama-3.3-70b-versatile'));
 await p2.click('#guardar');
 await p2.click('#escena', { position: { x: 640, y: 400 } });
+await p2.waitForSelector('.tarjeta-nota.entra', { timeout: 8000 });
+check('animación: aparece la tarjeta de la nota', (await p2.textContent('.tarjeta-nota')).includes('carro al taller'));
+await p2.waitForSelector('#relojes .reloj');
+check('animación: temporizador con anillo en pantalla', (await p2.textContent('#relojes')).includes('prueba'));
+if (SHOTS) await p2.screenshot({ path: `${SHOTS}/7-nota-y-timer.png` });
+await p2.waitForSelector('.panel .postit', { timeout: 10000 });
+check('mostrar notas: post-its en pantalla', (await p2.textContent('.panel')).includes('carro al taller'));
+if (SHOTS) await p2.screenshot({ path: `${SHOTS}/8-notas.png` });
+await p2.waitForSelector('.alarma', { timeout: 8000 });
+check('alarma al terminar el temporizador', (await p2.textContent('.alarma')).includes('prueba'));
+if (SHOTS) await p2.screenshot({ path: `${SHOTS}/9-alarma.png` });
+await p2.click('.alarma');
+await p2.click('.panel .p-cabeza button');
+check('insignia de notas cuenta 1', (await p2.textContent('#ins-notas b')) === '1');
 await p2.waitForFunction(() => window.__dichos.length >= 3, null, { timeout: 10000 });
 const dichos = await p2.evaluate(() => window.__dichos);
 check('gratis: habla la respuesta por frases', dichos[0] === 'Listo parce.' && dichos[1] === 'Anotado lo del carro.', JSON.stringify(dichos));
