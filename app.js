@@ -193,12 +193,11 @@ const app = {
       w.tarjetaVuela('musica', 'Música aleatoria', 'Spotify');
       return { ok: r !== 'ninguna', app: r };
     }
-    if (accion === 'reproducir' && N.accesoMusica && !N.accesoMusica() && !localStorage.getItem('troco.pidioMusica')) {
-      // Con "acceso a notificaciones" Troco controla Spotify directo (busca y reproduce sin abrirlo).
-      localStorage.setItem('troco.pidioMusica', '1');
-      abrirAjustes();
-      setTimeout(() => document.querySelector('#seccionMusica')?.scrollIntoView({ behavior: 'smooth' }), 400);
-      return { ok: false, error: 'Para poner música bien necesito un permiso: te abrí los ajustes en la parte de Música, con los pasos. Después pídemela otra vez.' };
+    if (accion === 'reproducir' && N.permisoVolver && !N.permisoVolver() && !localStorage.getItem('troco.pidioVolver')) {
+      // Android solo deja que Troco vuelva a la pantalla después de abrir Spotify con este permiso.
+      localStorage.setItem('troco.pidioVolver', '1');
+      toast('Activa «Troco» en la pantalla que se abre y regresa; así vuelvo solo después de poner música.', 9000);
+      setTimeout(() => N.pedirPermisoVolver(), 2500);
     }
     const r = N.musica(accion, String(consulta), tipo === 'aleatorio' ? '' : tipo, true);
     if (r === 'ninguna') return { ok: false, error: 'No encontré Spotify ni otra app de música en la tablet.' };
@@ -1106,12 +1105,8 @@ function pintarMusica() {
     est.textContent = 'Disponible en la app de Android (versión 5 o más nueva).';
     return;
   }
-  const a = N.accesoMusica();
-  const v = N.permisoVolver?.();
-  est.innerHTML = `${a ? '✅' : '❌'} Control de Spotify · ${v ? '✅' : '❌'} Volver a Troco`;
+  est.innerHTML = `${N.permisoVolver?.() ? '✅' : '❌'} Volver a Troco después de Spotify`;
 }
-$('#musicaAcceso').addEventListener('click', () => window.TrocoNativo?.pedirAccesoMusica?.());
-$('#musicaRestringidos').addEventListener('click', () => window.TrocoNativo?.abrirInfoApp?.());
 $('#musicaVolver').addEventListener('click', () => window.TrocoNativo?.pedirPermisoVolver?.());
 document.addEventListener('visibilitychange', () => !document.hidden && $('#ajustes').open && pintarMusica());
 

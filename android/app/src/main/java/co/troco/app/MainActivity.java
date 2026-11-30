@@ -302,16 +302,17 @@ public class MainActivity extends Activity {
     }
 
     // ----- Control de Spotify por su sesión de música (como relojes y carros), sin abrirlo -----
+    // Google Play Protect bloquea apps instaladas por fuera de la tienda que piden "acceso a notificaciones",
+    // así que Troco no lo usa: la música va por la búsqueda de Android + teclas multimedia.
     boolean accesoMusica() {
-        String activos = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        return activos != null && activos.contains(getPackageName());
+        return false;
     }
 
     private MediaController controlSpotify() {
         if (!accesoMusica()) return null;
         try {
             MediaSessionManager msm = (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
-            for (MediaController c : msm.getActiveSessions(new ComponentName(this, TrocoNotis.class)))
+            for (MediaController c : msm.getActiveSessions(null))
                 if (SPOTIFY.equals(c.getPackageName())) return c;
         } catch (Exception ignored) {
         }
@@ -636,7 +637,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() {
-            return 5;
+            return 6;
         }
 
         @JavascriptInterface
