@@ -679,7 +679,7 @@ await p10.addInitScript(() => {
   localStorage.setItem('troco.clave.groq', 'gsk_prueba');
   localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false, v2: true, pedidosTelegram: false }));
   localStorage.setItem('troco.mac', JSON.stringify({ direccion: '192.168.1.20:7777', codigo: '123456' }));
-  localStorage.setItem('troco.trabajo.v1', JSON.stringify({ tickets: { 'METAC-48733': { key: 'METAC-48733', padre: 'METAC-48730', tipo: 'subtarea de DataLayers', titulo: 'la validación del ZIP y la ciudad en el Billing Address', maia: true, asignado: 'John', actualizado: 1 } } }));
+  localStorage.setItem('troco.trabajo.v1', JSON.stringify({ tickets: { 'METAC-48733': { key: 'METAC-48733', padre: 'METAC-48730', tipo: 'subtarea de DataLayers', titulo: 'la validación del ZIP y la ciudad en el Billing Address', maia: true, asignado: 'John', actualizado: Date.now() } } }));
   window.__dichos = [];
   window.__alMac = [];
   const frases = ['es el 48733', 'el 26667', 'no, ese ya lo pasamos a rejected', 'dame un texto para Jira de que no necesitamos criterios de Analytics'];

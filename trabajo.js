@@ -43,6 +43,12 @@ export const trabajo = {
     for (const t of lista) trabajo.registrar(t);
   },
 
+  // ¿Se revisó hoy? (lo de otros días se vuelve a revisar en el Mac, puede haber cambiado)
+  deHoy(t) {
+    const x = trabajo.ticket(t);
+    return !!x && new Date(x.actualizado).toDateString() === new Date().toDateString();
+  },
+
   // Respuesta corta, en una frase, como en la sesión real.
   frase(t) {
     const x = trabajo.ticket(t);

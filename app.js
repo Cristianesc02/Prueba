@@ -173,7 +173,13 @@ function atajoTrabajo(t, texto) {
     const k = claveTicket(num[0]);
     ultimoTicket = k;
     const f = trabajo.frase(k);
-    if (f) return listo(f, 'trabajo');
+    // Lo revisado hoy se responde al instante; lo de otros días se revisa de nuevo (puede haber cambiado).
+    if (f && trabajo.deHoy(k)) return listo(f, 'trabajo');
+    if (f && mac.vivo) {
+      encargarAlMac(`Revisa el estado ACTUAL del ticket ${k} en Jira (solo lectura) y en MAIA. Lo último que sabíamos: ${trabajo.resumen().split('\n').find((l) => l.startsWith(k)) || ''}. Dime en una frase qué cambió o si sigue igual.`);
+      return listo('Ese lo vimos otro día, déjame revisar cómo está ahora.', 'trabajo');
+    }
+    if (f) return listo(`Según lo que revisamos el ${new Date(trabajo.ticket(k).actualizado).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric' })}: ${f}`, 'trabajo');
     if (mac.vivo) {
       porConfirmar = { texto: `Revisa el ticket ${k} en Jira (solo lectura) y en MAIA: dime en una frase de qué ticket padre es, si ya está en MAIA y a quién está asignado su tarea en Mi Semana. Registra lo que encuentres.` };
       return listo('Ese no está entre los que tengo, así que parece nuevo. ¿Lo reviso en el Mac?', 'trabajo');
