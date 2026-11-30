@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'co.troco.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'co.troco.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        release {
+            // La llave de firma NO va en el repositorio: se pasa por variables de entorno al compilar.
+            storeFile file(System.getenv('TROCO_KEYSTORE') ?: 'no-existe.jks')
+            storePassword System.getenv('TROCO_KEYSTORE_PASS') ?: ''
+            keyAlias 'troco'
+            keyPassword System.getenv('TROCO_KEYSTORE_PASS') ?: ''
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

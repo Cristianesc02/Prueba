@@ -1,5 +1,6 @@
 // Escucha siempre (mientras Troco duerme) y lo despierta cuando oye su nombre.
 // Usa el reconocimiento de voz de Chrome: el audio pasa por Google mientras escucha.
+import { Reconocimiento } from './nativo.js';
 const norm = (s) =>
   s
     .toLowerCase()
@@ -42,7 +43,7 @@ export class Oido {
   }
 
   disponible() {
-    return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    return !!Reconocimiento();
   }
 
   async iniciar() {
@@ -89,7 +90,7 @@ export class Oido {
 
   #ciclo() {
     if (!this.activo) return;
-    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const R = Reconocimiento();
     const rec = new R();
     this.rec = rec;
     rec.lang = 'es-CO';

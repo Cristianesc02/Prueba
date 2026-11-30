@@ -369,6 +369,50 @@ await p4.goto(URL_APP);
 await p4.waitForFunction(() => window.__dichos.length > 0, null, { timeout: 8000 });
 check('oído: con solo "Hola Troco" contesta en voz alta', /Dime|Hola|Aquí estoy/.test((await p4.evaluate(() => window.__dichos))[0]));
 
+
+// ===== Dentro de la app de Android (puente nativo simulado) =====
+const p5 = await ctx.newPage();
+p5.on('pageerror', (e) => errores.push('app: ' + e.message));
+await p5.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  // Sin APIs de Chrome: todo debe pasar por el puente.
+  delete window.SpeechRecognition;
+  delete window.webkitSpeechRecognition;
+  window.__nativo = { escuchas: 0, dichos: [], voces: 0 };
+  const emitir = (o) => setTimeout(() => window.__trocoNativo?.(o), 30);
+  window.TrocoNativo = {
+    escuchar(id, lang) {
+      const n = ++window.__nativo.escuchas;
+      emitir({ tipo: 'oido', id, evento: 'start' });
+      emitir({ tipo: 'oido', id, evento: 'audiostart' });
+      if (n === 1) {
+        setTimeout(() => window.__trocoNativo({ tipo: 'oido', id, evento: 'parcial', dato: 'hola troco' }), 100);
+        setTimeout(() => window.__trocoNativo({ tipo: 'oido', id, evento: 'final', dato: 'hola troco qué hora es' }), 200);
+        setTimeout(() => window.__trocoNativo({ tipo: 'oido', id, evento: 'end' }), 250);
+      }
+    },
+    dejarDeEscuchar() {},
+    vozLista: () => true,
+    voces: () => JSON.stringify([{ name: 'es-us-x-esd-local', lang: 'es-US', red: false }, { name: 'es-us-x-sfb-network', lang: 'es-US', red: true }]),
+    hablar(id, texto, voz) {
+      window.__nativo.dichos.push({ texto, voz });
+      emitir({ tipo: 'voz', id, evento: 'start' });
+      setTimeout(() => window.__trocoNativo({ tipo: 'voz', id, evento: 'end' }), 80);
+    },
+    callar() {},
+  };
+});
+await p5.route('https://api.groq.com/openai/v1/models', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }] } }));
+await p5.route('https://api.groq.com/openai/v1/chat/completions', (r) => r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Son las tres, parce.' } }] } }));
+await p5.goto(URL_APP);
+await p5.waitForFunction(() => window.__nativo.dichos.length > 0, null, { timeout: 8000 });
+const dn = await p5.evaluate(() => window.__nativo.dichos);
+check('app: escucha con el oído de Android sin tocar y responde con su voz', dn[0].texto.includes('tres'), JSON.stringify(dn));
+await p5.click('#engranaje');
+const opciones = await p5.$$eval('#vozSistema option', (o) => o.map((x) => x.textContent));
+check('app: lista las voces de Android con nombre legible', opciones.some((t) => t.includes('voz esd')), JSON.stringify(opciones));
+
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
 
 await browser.close();

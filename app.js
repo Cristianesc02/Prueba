@@ -6,6 +6,7 @@ import { SesionLive, listarModelos, elegirModeloVoz, elegirModeloTexto, resumir,
 import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq, decirPrueba } from './gratis.js';
 import * as w from './widgets.js';
 import { Oido } from './oido.js';
+import { esApp } from './nativo.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -248,7 +249,7 @@ async function modelos() {
 
 // ---------- Escucha siempre: lo despierta su nombre ----------
 let oido = null;
-let activado = !!navigator.userActivation?.hasBeenActive; // Chrome exige un primer toque para poder HABLAR en voz alta
+let activado = esApp || !!navigator.userActivation?.hasBeenActive; // Chrome exige un primer toque para poder HABLAR en voz alta
 let bloqueadoSinToque = false; // por si además no deja ESCUCHAR sin ese toque
 function prepararOido() {
   oido?.parar();
@@ -467,7 +468,7 @@ function abrirAjustes() {
   $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
   mostrarMotor();
   const vs = vocesDelSistema();
-  $('#vozSistema').innerHTML = '<option value="">Automática (español)</option>' + vs.map((v) => `<option ${v.name === ajustes.vozSistema ? 'selected' : ''}>${v.name}</option>`).join('');
+  $('#vozSistema').innerHTML = '<option value="">Automática (español)</option>' + vs.map((v) => `<option value="${v.name}" ${v.name === ajustes.vozSistema ? 'selected' : ''}>${nombreVoz(v)}</option>`).join('');
   $('#voz').innerHTML = VOCES.map((v) => `<option ${v === ajustes.voz ? 'selected' : ''}>${v}</option>`).join('');
   const sel = $('#modelo');
   if (![...sel.options].some((o) => o.value === ajustes.modelo)) sel.add(new Option(ajustes.modelo.replace('models/', ''), ajustes.modelo));
@@ -480,6 +481,12 @@ function abrirAjustes() {
     .join('');
   pintarMemoria();
   dlg.showModal();
+}
+
+// "es-us-x-esd-local" → "Español (US) · esd" para que se entienda en la lista.
+function nombreVoz(v) {
+  const m = v.name.match(/^([a-z]{2})-([a-z]{2,3})-x-([a-z0-9]+)-(local|network)$/i);
+  return m ? `Español (${m[2].toUpperCase()}) · voz ${m[3]}${m[4] === 'network' ? ' (internet)' : ''}` : v.name;
 }
 
 function pintarMemoria() {
@@ -604,7 +611,7 @@ function mostrarMotor() {
   document.querySelectorAll('.solo-gratis').forEach((e) => (e.hidden = g));
 }
 $('#motor').addEventListener('change', mostrarMotor);
-speechSynthesis?.addEventListener?.('voiceschanged', () => {});
+
 
 // Primera vez: una pista.
 if (!localStorage.getItem('troco.clave.groq') && !clave()) setTimeout(() => toast('Hola 👋 Toca ⚙ arriba a la derecha y pon tu clave gratis de Groq', 8000), 600);

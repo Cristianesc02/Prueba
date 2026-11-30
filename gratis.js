@@ -1,6 +1,7 @@
 // Modo gratis: sin pago ni tarjeta.
 // Oído: reconocimiento de voz de Chrome · Cerebro: Groq (clave gratis, API compatible con OpenAI)
 // · Voz: la voz del sistema de la tablet. Misma interfaz que SesionLive, así app.js no cambia.
+import { Reconocimiento, sintesis, Frase } from './nativo.js';
 const GROQ = 'https://api.groq.com/openai/v1';
 const PREFERIDOS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.1-8b-instant'];
 const claveGroq = () => localStorage.getItem('troco.clave.groq') || '';
@@ -73,7 +74,7 @@ export async function resumirGratis(transcripcion) {
 }
 
 export function vocesDelSistema() {
-  return speechSynthesis.getVoices().filter((v) => v.lang?.toLowerCase().startsWith('es'));
+  return sintesis().getVoices().filter((v) => v.lang?.toLowerCase().startsWith('es'));
 }
 
 // Las voces de Google en español de EE. UU. suelen ser las más naturales en Android.
@@ -91,14 +92,14 @@ export function elegirVoz(nombre) {
 }
 
 export function decirPrueba(texto, { vozSistema, tonoVoz = 0.9, velocidadVoz = 1.05 } = {}) {
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(texto);
+  sintesis().cancel();
+  const u = new (Frase())(texto);
   const v = elegirVoz(vozSistema);
   if (v) u.voice = v;
   u.lang = v?.lang || 'es-US';
   u.pitch = tonoVoz;
   u.rate = velocidadVoz;
-  speechSynthesis.speak(u);
+  sintesis().speak(u);
 }
 
 export class SesionGratis {
@@ -123,20 +124,20 @@ export class SesionGratis {
   }
 
   async iniciar() {
-    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const R = Reconocimiento();
     if (!R) throw new Error('Este navegador no tiene reconocimiento de voz. Usa Chrome.');
-    if (!window.speechSynthesis) throw new Error('Este navegador no puede hablar. Usa Chrome.');
+    if (!sintesis()) throw new Error('Este navegador no puede hablar. Usa Chrome.');
     // Pide el permiso del micrófono una vez (y lo suelta enseguida: el reconocimiento usa el suyo).
     const s = await navigator.mediaDevices.getUserMedia({ audio: true });
     s.getTracks().forEach((t) => t.stop());
-    speechSynthesis.getVoices();
+    sintesis().getVoices();
     this.activa = true;
     this.#escuchar();
   }
 
   #escuchar() {
     if (!this.activa || this.hablando || this.pensando) return;
-    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const R = Reconocimiento();
     const rec = new R();
     this.rec = rec;
     rec.lang = 'es-CO'; // así entiende mejor el acento colombiano
@@ -250,7 +251,7 @@ export class SesionGratis {
         fin();
       };
       for (const f of frases.map((x) => x.trim()).filter(Boolean)) {
-        const u = new SpeechSynthesisUtterance(f);
+        const u = new (Frase())(f);
         if (voz) u.voice = voz;
         u.lang = voz?.lang || 'es-US';
         u.rate = this.velocidadVoz ?? 1.05;
@@ -262,7 +263,7 @@ export class SesionGratis {
           fin();
         };
         pendientes++;
-        speechSynthesis.speak(u);
+        sintesis().speak(u);
       }
       if (!pendientes) fin();
       // Seguro por si el navegador no avisa que terminó.
@@ -285,7 +286,7 @@ export class SesionGratis {
   }
 
   callar() {
-    speechSynthesis.cancel();
+    sintesis().cancel();
     this._fin?.();
   }
 
@@ -302,7 +303,7 @@ export class SesionGratis {
 
   cerrar() {
     this.activa = false;
-    speechSynthesis.cancel();
+    sintesis().cancel();
     if (this.rec) {
       const r = this.rec;
       this.rec = null;
