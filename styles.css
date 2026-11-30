@@ -264,3 +264,18 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 #escena { z-index: 1; }
 
 .copiable { white-space: pre-wrap; font: 17px/1.45 ui-monospace, monospace; background: #0a0e10; border: 1px solid var(--borde); border-radius: 12px; padding: 14px; user-select: text; }
+
+/* Tarjeta para copiar (textos para Jira) */
+.tarjeta-copiar { margin: 8vh auto 0; max-width: 680px; background: linear-gradient(160deg, #12222a, #0b1418); border: 1px solid #2b4650; border-radius: 22px; padding: 22px 24px; box-shadow: 0 24px 60px #000a, 0 0 0 1px #7cf7ff14 inset; animation: cae .45s cubic-bezier(.2, 1.4, .4, 1) both; }
+.tc-cabeza { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.tc-icono { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: #7cf7ff1a; font-size: 24px; }
+.tc-titulo { font-size: 20px; font-weight: 700; }
+.tc-sub { font-size: 14px; color: var(--suave); }
+.tc-chip { margin-left: auto; font: 700 13px system-ui; letter-spacing: .08em; padding: 4px 10px; border-radius: 999px; background: var(--ojo); color: #002a2e; }
+.tc-texto { margin: 0; padding: 16px 18px; border-left: 4px solid var(--ojo); background: #ffffff08; border-radius: 0 14px 14px 0; font: 500 21px/1.45 system-ui; color: #f2fbfc; user-select: text; }
+.tc-botones { display: flex; align-items: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
+.tc-botones .principal { width: auto; padding: 12px 22px; border-radius: 14px; font-size: 17px; transition: transform .15s; }
+.tc-botones .principal:active { transform: scale(.96); }
+.tc-botones .principal.copiado { background: #6be675; }
+.tc-nota { color: var(--suave); font-size: 14px; }
+.panel .p-cabeza h2:empty { display: none; }

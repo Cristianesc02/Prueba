@@ -124,10 +124,24 @@ function encargarAlMac(texto) {
         if (r.tickets?.length) trabajo.fusionar(r.tickets);
         if (r.detalle) {
           // Textos para Jira y tablas: en pantalla con botón de copiar, y al Telegram para pegarlos desde el PC.
+          // Tarjeta para copiar: se nota si es texto en inglés para Jira.
+          const ingles = /^[\x00-\x7F’“”–—]+$/.test(r.detalle) && /\b(the|this|please|is|are|for|we)\b/i.test(r.detalle);
           w.panelHTML(
-            '💻 Del Mac',
-            `<div class="bloque" style="--i:0"><pre class="copiable">${w.esc(r.detalle)}</pre><button type="button" class="principal" data-copiar>📋 Copiar</button></div>`,
-            (e) => e.target.dataset?.copiar !== undefined && navigator.clipboard?.writeText(r.detalle).then(() => toast('Copiado ✔')),
+            '',
+            `<div class="tarjeta-copiar" style="--i:0">
+              <div class="tc-cabeza"><span class="tc-icono">💻</span><div><div class="tc-titulo">${ingles ? 'Texto para Jira' : 'Del Mac'}</div><div class="tc-sub">${ingles ? 'Listo para pegar' : 'Resultado del encargo'}</div></div>${ingles ? '<span class="tc-chip">EN</span>' : ''}</div>
+              <blockquote class="tc-texto">${w.esc(r.detalle)}</blockquote>
+              <div class="tc-botones"><button type="button" class="principal" data-copiar>📋 Copiar</button>${telegram.configurado() ? '<span class="tc-nota">📨 También te llegó a Telegram</span>' : ''}</div>
+            </div>`,
+            (e) => {
+              const b = e.target.closest('[data-copiar]');
+              if (!b) return;
+              navigator.clipboard?.writeText(r.detalle).then(() => {
+                b.textContent = '✔ Copiado';
+                b.classList.add('copiado');
+                cara.reaccionar('guiño');
+              });
+            },
           );
           if (telegram.configurado()) telegram.enviar(r.detalle).catch(() => {});
         }
@@ -203,6 +217,14 @@ function atajoTrabajo(t, texto) {
       return listo('Ese no está entre los que tengo, así que parece nuevo. ¿Lo reviso en el Mac?', 'trabajo');
     }
     return listo(`El ${num[1]} no lo tengo registrado, y el Mac no está prendido para revisarlo.`, 'trabajo');
+  }
+  // "Dile a la Mac que…" / "pídele a Claude que…": cualquier encargo (no solo trabajo) va al Mac.
+  const general = t.match(/^(?:dile|pidele|encargale|manda)(?: a)? (?:la mac|el mac|claude|al computador|al computador|la computadora|al pc) (?:que )?(.+)$/);
+  if (general) {
+    if (!mac.configurado()) return listo('Para eso necesito el Mac conectado. Configúralo en ajustes, en la parte del Mac.', 'trabajo');
+    if (mac.vivo === false) return listo('El Mac no está prendido ahora.', 'trabajo');
+    encargarAlMac(texto);
+    return listo('Va, se lo paso al Mac.', 'trabajo');
   }
   // Cualquier cosa de trabajo (Jira, MAIA, Figma, criterios, textos para Jira) va al Mac, con Claude.
   if (/\b(jira|maia|mi semana|figma|metac|ticket|tickets|datalayer|data layer|kameleoon|gtm|ga4|criterios|factory|subtarea|la mac|el mac|al mac|a la mac|computador|computadora)\b/.test(t)) {
@@ -302,6 +324,14 @@ const app = {
   // ---------- Música ----------
   musica({ accion = 'reproducir', que = '', tipo = '' }) {
     const N = window.TrocoNativo;
+    // Opción: que el Mac la ponga en Spotify (web) y la mande a sonar en la tablet con Spotify Connect.
+    if (accion === 'reproducir' && ajustes.musicaPorMac && mac.vivo) {
+      encargarAlMac(
+        `Pon en Spotify ${tipo ? `(${tipo}) ` : ''}"${que || 'música que me guste, aleatoria'}". Usa open.spotify.com en Chrome: busca, dale play y, con "Conectar a un dispositivo", haz que suene en la tablet Lenovo (si no aparece, que suene en el Mac). Responde en una frase qué quedó sonando y dónde.`,
+      );
+      cara.audifonos(12000);
+      return { ok: true, nota: 'Se lo pasé al Mac; Spotify va a sonar en un momento.' };
+    }
     const consulta = tipo === 'podcast' && que && !/podcast/i.test(que) ? `${que} podcast` : que;
     if (!N?.musica) {
       // En Chrome: abre Spotify web con la búsqueda.
@@ -1141,6 +1171,7 @@ function abrirAjustes() {
   $('#notionToken').value = notion.config().token || '';
   $('#notionPagina').value = notion.config().pagina || '';
   $('#respaldoDiario').checked = !!ajustes.respaldoDiario;
+  $('#musicaPorMac').checked = !!ajustes.musicaPorMac;
   $('#pedidosTelegram').checked = !!ajustes.pedidosTelegram;
   $('#interrumpirConVoz').checked = ajustes.interrumpirConVoz !== false;
   $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
@@ -1247,6 +1278,7 @@ $('#form').addEventListener('submit', (e) => {
     ambiente: $('#ambienteSel').value,
     modeloClaude: $('#modeloClaude').value,
     respaldoDiario: $('#respaldoDiario').checked,
+    musicaPorMac: $('#musicaPorMac').checked,
     pedidosTelegram: $('#pedidosTelegram').checked,
     interrumpirConVoz: $('#interrumpirConVoz').checked,
     vozSistema: $('#vozSistema').value,

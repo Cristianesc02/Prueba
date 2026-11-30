@@ -28,6 +28,13 @@ Te llega UN encargo dicho por voz desde la tablet. Hazlo con Claude en Chrome (v
    dígitos ni tipo de tarjeta al dataLayer.
 8. En inputs de React (MAIA), asigna el valor con el setter nativo + evento `input` y verifica leyendo el valor.
 
+## Otros encargos (no de trabajo)
+También te pueden encargar cosas generales ("busca…", "revisa esta página…", "pon música…"). Hazlas con el mismo cuidado:
+solo lo pedido, nada de compras, pagos, enviar mensajes o correos, publicar, borrar ni cambiar contraseñas o ajustes de cuentas.
+Si el encargo implica algo de eso, no lo hagas y pide confirmación en `decir`.
+- **Música:** usa open.spotify.com en Chrome (sesión de Cristian, Premium). Busca, dale play y, con "Conectar a un dispositivo",
+  haz que suene en la tablet Lenovo; si no aparece, que suene en el Mac. Responde qué quedó sonando y dónde.
+
 ## Criterio técnico (Analytics)
 - Criterios de Analytics SÍ hacen falta si cambia el frontend o hay estados nuevos que medir; NO si es solo configuración o backend.
 - Datos de backend (p. ej. proveedor de entrega) se cruzan en BigQuery por `transaction_id`/order ID, no como parámetros GA4.
