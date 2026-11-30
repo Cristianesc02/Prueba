@@ -7,7 +7,8 @@ Cristian no es técnico: **no le pidas que escriba comandos**. Hazlo todo tú y 
 Asistente de voz con cara animada para su tablet (Lenovo TB336FU, Android 16, arm64).
 
 - **Página** (este repo, publicada desde la rama `gh-pages` en https://cristianesc02.github.io/Prueba/):
-  cara (`face.js`), widgets y animaciones (`widgets.js`), memoria local (`memory.js`), acciones (`tools.js`),
+  casita de 3 cuartos donde vive Troco (`casa.js` lógica + `casa-arte.js` dibujo generado del diseño `diseno/mascota-v7.cjs`;
+  la cara de `face.js` va dentro del casco; ⚙ «Cómo se ve» permite volver a solo la cara), cara (`face.js`), widgets y animaciones (`widgets.js`), memoria local (`memory.js`), acciones (`tools.js`),
   escucha de la palabra clave «Hola Troco» (`oido.js`).
 - **Cerebros** (⚙): por defecto `gratis.js` = voz de Chrome/Android + Groq (clave gratis, sin tarjeta);
   opcional `live.js` = Gemini Live (a Cristian le pide pago, no lo usa).
@@ -16,6 +17,9 @@ Asistente de voz con cara animada para su tablet (Lenovo TB336FU, Android 16, ar
   sin bip, voces masculinas). Es lo que usa Cristian.
 - No hay servidor, ni Termux, ni Node en la tablet. Ignora el diseño viejo con Termux.
 - Todo (notas, timers, claves) vive en el almacenamiento de la app en la tablet.
+- Spotify: `spotify.js` usa la API oficial con la cuenta de Cristian (PKCE; Client ID de su app en developer.spotify.com).
+  El login abre Chrome → `spotify.html` → `troco://spotify?code=…` → la app. Sin conectar, cae al intent de Android.
+- Gmail/Calendar/«pregúntale a Claude»: si Google no está conectado y hay Mac, van al Mac (Claude Code + Chrome).
 - Más módulos: `agenda.js` (recordatorios con fecha/repetición), `integraciones.js` (Telegram: avisos y pedidos
   solo desde su chat; Notion vía puente nativo; Google con inicio de sesión nativo), `claude.js` (cerebro opcional de pago).
 - La app de Android también: alarmas del sistema con la app cerrada (`Alarmas.java`, `AlarmReceiver.java`),

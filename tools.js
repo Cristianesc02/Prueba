@@ -139,11 +139,11 @@ export const DECLARACIONES = {
   musica: {
     description:
       'Pone música o podcasts en Spotify y la controla. accion: reproducir (con "que" = canción, artista, álbum, playlist, género o podcast; vacío = música aleatoria), ' +
-      'buscar (abre la búsqueda en Spotify), pausar, seguir, siguiente, anterior, volumen ("subir", "bajar" o un porcentaje).',
+      'buscar (abre la búsqueda en Spotify), pausar, seguir, siguiente, anterior, aleatorio (activa el modo aleatorio), que_suena (qué canción está sonando), volumen ("subir", "bajar" o un porcentaje).',
     parameters: {
       type: 'OBJECT',
       properties: {
-        accion: S('Qué hacer.', { enum: ['reproducir', 'buscar', 'pausar', 'seguir', 'siguiente', 'anterior', 'volumen'] }),
+        accion: S('Qué hacer.', { enum: ['reproducir', 'buscar', 'pausar', 'seguir', 'siguiente', 'anterior', 'aleatorio', 'que_suena', 'volumen'] }),
         que: S('Qué poner o buscar: "Despacito", "Karol G", "Un verano sin ti", "lofi para concentrarse", "podcast La Pulla". Para volumen: subir, bajar o 0-100.'),
         tipo: S('Qué es.', { enum: ['cancion', 'artista', 'album', 'playlist', 'genero', 'podcast', 'aleatorio'] }),
       },

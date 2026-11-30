@@ -13,7 +13,8 @@ import * as ambiente from './ambiente.js';
 import { trabajo, clave as claveTicket } from './trabajo.js';
 import { mac } from './mac.js';
 import { telegram, notion, google } from './integraciones.js';
-import { MODELOS_CLAUDE, probarClaude } from './claude.js';
+import { MODELOS_CLAUDE, probarClaude, pedirClaude } from './claude.js';
+import { spotify, REDIRECCION as SPOTIFY_REDIRECCION } from './spotify.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -249,6 +250,7 @@ async function atajo(texto) {
   if (/(cancion anterior|la anterior)$/.test(t)) return app.musica({ accion: 'anterior' }), listo('Va la anterior.', 'musica');
   if (/(sube|subele|subir) (el |la )?(volumen|musica)/.test(t)) return app.musica({ accion: 'volumen', que: 'subir' }), listo('Subido.', 'musica');
   if (/(baja|bajale|bajar) (el |la )?(volumen|musica)/.test(t)) return app.musica({ accion: 'volumen', que: 'bajar' }), listo('Bajado.', 'musica');
+  if (/(modo aleatorio|ponla en aleatorio|ponlo en aleatorio|activa (el )?aleatorio)/.test(t)) return app.musica({ accion: 'aleatorio' }), listo('Listo, en aleatorio.', 'musica');
   if (/^(sigue|continua|reanuda|dale play|play)( la musica)?$/.test(t)) return app.musica({ accion: 'seguir' }), listo('Dale.', 'musica');
   if (/(para|deten|cancela|quita|termina) (el )?(pomodoro|modo enfoque|modo concentracion)/.test(t)) return app.detenerEnfoque(), listo('Pomodoro detenido.', 'modo_enfoque');
   if (/(pomodoro|modo enfoque|modo concentracion|modo de enfoque)/.test(t) && !/(como|que es|cuanto|cuantos|falta)/.test(t)) {
@@ -317,15 +319,52 @@ function permisosEfectivos() {
   const p = { ...ajustes.acciones };
   if (!telegram.configurado()) p.enviar_telegram = 'off';
   if (!notion.configurado() || !esApp) p.notion = 'off';
-  if (!google.conectado() || !google.disponible()) p.gmail = p.calendario = p.crear_evento = p.respaldo_drive = 'off';
+  // Sin Google conectado, Gmail y Calendar pueden ir por el Mac (Chrome con tu sesión).
+  if (!google.conectado() || !google.disponible()) {
+    p.respaldo_drive = 'off';
+    if (!mac.configurado()) p.gmail = p.calendario = p.crear_evento = 'off';
+  }
   return p;
 }
 
 const app = {
   cara,
   // ---------- Música ----------
-  musica({ accion = 'reproducir', que = '', tipo = '' }) {
+  musica(args) {
+    // Con la cuenta de Spotify conectada, Troco busca y le da play él mismo (lo más confiable).
+    const porMac = args.accion === 'reproducir' && ajustes.musicaPorMac && mac.vivo;
+    if (spotify.conectado() && !porMac && args.accion !== 'volumen' && args.accion !== 'buscar') return this.musicaSpotify(args);
+    return this.musicaApp(args);
+  },
+  async musicaSpotify({ accion = 'reproducir', que = '', tipo = '' }) {
+    const consulta = que;
+    try {
+      if (accion === 'reproducir') {
+        const r = await spotify.reproducir(consulta, tipo);
+        if (!r.ok) return r;
+        w.tarjetaVuela('musica', r.sonando, 'en Spotify · ' + r.en);
+        cara.reaccionar('feliz');
+        cara.audifonos(12000);
+        return { ok: true, sonando: r.sonando, en: r.en };
+      }
+      if (accion === 'que_suena') {
+        const s = await spotify.sonando();
+        return s ? { ok: true, ...s } : { ok: true, nota: 'No está sonando nada en Spotify.' };
+      }
+      await spotify.control(accion);
+      return { ok: true };
+    } catch (e) {
+      // Sin Premium, sin internet o Spotify desconectado: lo intenta a la manera de antes.
+      console.warn('Spotify API:', e.message);
+      if (e.status === 401 || /conectar otra vez/.test(e.message)) toast('Spotify pide conectar otra vez: ⚙ → Música → Conectar Spotify.', 8000);
+      if (accion === 'que_suena') return { ok: false, error: e.message };
+      return this.musicaApp({ accion: accion === 'aleatorio' ? 'reproducir' : accion, que, tipo });
+    }
+  },
+  musicaApp({ accion = 'reproducir', que = '', tipo = '' }) {
     const N = window.TrocoNativo;
+    if (accion === 'que_suena') return { ok: false, error: 'Para saber qué suena, conecta tu cuenta de Spotify en ⚙ → Música.' };
+    if (accion === 'aleatorio') (accion = 'reproducir'), (que = '');
     // Opción: que el Mac la ponga en Spotify (web) y la mande a sonar en la tablet con Spotify Connect.
     if (accion === 'reproducir' && ajustes.musicaPorMac && mac.vivo) {
       encargarAlMac(
@@ -414,7 +453,19 @@ const app = {
     } else if (r.ok) w.tarjetaVuela('hoja', r.archivo, accion === 'agregar_fila' ? 'fila agregada' : 'actualizada');
     return { ...r, filas: r.filas?.slice(0, 40) };
   },
-  preguntarAClaude(texto) {
+  async preguntarAClaude(texto) {
+    // 1) Con clave de Claude: le pregunta directo y te responde en voz.
+    if (localStorage.getItem('troco.clave.claude')) {
+      w.tarjetaVuela('claude', String(texto).slice(0, 80), 'preguntándole a Claude');
+      const r = await pedirClaude([{ role: 'user', content: `${texto}\n\n(Responde en español, claro y corto: se va a leer en voz alta.)` }], [], ajustes.modeloClaude);
+      return { ok: true, respuesta_de_claude: r.content || '' };
+    }
+    // 2) Con el Mac: se lo pasa a Claude Code (tu suscripción).
+    if (mac.configurado()) {
+      encargarAlMac(`Responde esta pregunta (sin tocar nada en el computador, solo piensa o consulta la web en Chrome si hace falta): ${texto}. Responde en español, corto, para leerlo en voz alta; si es largo pon el texto completo en el detalle.`);
+      return { ok: true, nota: 'Se lo pasé a Claude en el Mac; te digo la respuesta en un momento.' };
+    }
+    // 3) Si no, abre la app de Claude con la pregunta lista.
     const N = window.TrocoNativo;
     if (!N?.abrirClaude) return { ok: false, error: 'Abrir la app de Claude solo funciona en la app de Android de Troco (versión 4).' };
     const r = N.abrirClaude(String(texto));
@@ -433,6 +484,10 @@ const app = {
     return r;
   },
   async gmail(cantidad = 5) {
+    if (!google.conectado() && mac.configurado()) {
+      encargarAlMac(`Abre Gmail en Chrome (mail.google.com) y dime en voz, corto, los ${cantidad || 5} correos sin leer más recientes: de quién y de qué. Solo lectura: no abras adjuntos, no respondas, no borres ni marques nada.`);
+      return { ok: true, nota: 'Le pedí al Mac que revise tu Gmail; en un momento te digo.' };
+    }
     const r = await google.correosNoLeidos(Math.max(1, Math.min(10, cantidad || 5)));
     w.panelHTML(
       `Correos sin leer (${r.total_no_leidos})`,
@@ -443,6 +498,10 @@ const app = {
     return { ok: true, ...r, nota: 'Ya se ven en pantalla. Resume en voz lo importante; no leas todo.' };
   },
   async calendario(dias = 1) {
+    if (!google.conectado() && mac.configurado()) {
+      encargarAlMac(`Abre Google Calendar en Chrome (calendar.google.com) y dime en voz, corto, mis eventos de ${dias > 1 ? `los próximos ${dias} días` : 'hoy'} con la hora. Solo lectura.`);
+      return { ok: true, nota: 'Le pedí al Mac que mire tu calendario; en un momento te digo.' };
+    }
     const ev = await google.eventos(Math.max(1, Math.min(14, dias || 1)));
     const hora = (e) => (e.todo_el_dia ? 'Todo el día' : new Date(e.inicio).toLocaleString('es-CO', { weekday: dias > 1 ? 'short' : undefined, hour: 'numeric', minute: '2-digit' }));
     w.panelHTML(
@@ -452,6 +511,10 @@ const app = {
     return { ok: true, eventos: ev };
   },
   async crearEvento(args) {
+    if (!google.conectado() && mac.configurado()) {
+      encargarAlMac(`Crea en Google Calendar (calendar.google.com, en Chrome) este evento y guárdalo: "${args.titulo}", el ${args.fecha} a las ${args.hora || '(todo el día)'}, ${args.duracion_min || 60} minutos${args.descripcion ? ', descripción: ' + args.descripcion : ''}. No invites a nadie. Confirma en una frase cómo quedó.`);
+      return { ok: true, nota: 'Le pedí al Mac que lo agende en tu Google Calendar.' };
+    }
     const r = await google.crearEvento(args);
     w.tarjetaVuela('evento', args.titulo, r.inicio);
     cara.reaccionar('asentir');
@@ -1161,6 +1224,7 @@ function abrirAjustes() {
   $('#mostrarSubtitulos').checked = ajustes.mostrarSubtitulos;
   $('#escuchaSiempre').checked = ajustes.escuchaSiempre;
   pintarMusica();
+  pintarConexiones();
   $('#macDireccion').value = mac.config().direccion || '';
   $('#macCodigo').value = mac.config().codigo || '';
   $('#macEstado').textContent = mac.vivo ? '✔ Conectado' : mac.configurado() ? 'Sin conexión ahora' : '';
@@ -1355,6 +1419,7 @@ $('#macProbar').addEventListener('click', async () => {
 
 // ---------- Música: permisos ----------
 function pintarMusica() {
+  pintarSpotify();
   const N = window.TrocoNativo;
   const est = $('#musicaEstado');
   if (!N?.accesoMusica) {
@@ -1363,6 +1428,74 @@ function pintarMusica() {
   }
   est.innerHTML = `${N.permisoVolver?.() ? '✅' : '❌'} Volver a Troco después de Spotify`;
 }
+// ---------- Spotify (cuenta conectada) ----------
+function pintarSpotify() {
+  $('#spotifyRedireccion').value = SPOTIFY_REDIRECCION;
+  if (!$('#spotifyId').value) $('#spotifyId').value = spotify.clientId;
+  $('#spotifyEstado').textContent = spotify.conectado() ? '✅ Conectado: Troco busca la canción y le da play solo.' : '⚪ Sin conectar.';
+}
+$('#spotifyCopiar').addEventListener('click', async () => {
+  const i = $('#spotifyRedireccion');
+  i.select();
+  try {
+    await navigator.clipboard.writeText(i.value);
+  } catch {
+    document.execCommand?.('copy');
+  }
+  $('#spotifyCopiar').textContent = 'Copiada ✔';
+});
+$('#spotifyConectar').addEventListener('click', async () => {
+  try {
+    await spotify.conectar($('#spotifyId').value);
+    $('#spotifyEstado').textContent = 'Se abrió Spotify: acepta y toca «Volver a Troco».';
+  } catch (e) {
+    $('#spotifyEstado').textContent = '✖ ' + e.message;
+  }
+});
+$('#spotifyProbar').addEventListener('click', async () => {
+  $('#spotifyEstado').textContent = 'Poniendo música…';
+  const r = await app.musica({ accion: 'reproducir', que: '' });
+  $('#spotifyEstado').textContent = r?.ok ? `✔ ${r.sonando ? 'Sonando: ' + r.sonando : 'Listo'}` : '✖ ' + (r?.error || 'No se pudo');
+});
+async function recibirSpotify(enlace) {
+  try {
+    await spotify.recibir(enlace);
+    toast('🎵 Spotify conectado ✔ Ya le puedo dar play yo mismo.', 6000);
+    cara.reaccionar('celebrar');
+  } catch (e) {
+    toast('Spotify: ' + e.message, 9000);
+  }
+  if ($('#ajustes').open) pintarMusica();
+}
+{
+  const ant = window.__trocoNativo;
+  window.__trocoNativo = (e) => (e?.tipo === 'spotify' ? recibirSpotify(e.dato) : ant?.(e));
+  const pendiente = window.TrocoNativo?.spotifyPendiente?.() || localStorage.getItem('troco.spotify.enlace');
+  localStorage.removeItem('troco.spotify.enlace');
+  if (pendiente) recibirSpotify(pendiente);
+}
+
+// ---------- Resumen de conexiones (⚙ arriba) ----------
+function pintarConexiones() {
+  const g = (k) => localStorage.getItem(k);
+  const filas = [
+    ['🧠', 'Cerebro (Groq)', !!g('troco.clave.groq'), 'gratis', '#claveGroq'],
+    ['✳️', 'Claude', !!g('troco.clave.claude'), 'opcional, de pago', '#motor'],
+    ['🎵', 'Spotify', spotify.conectado(), spotify.conectado() ? 'da play solo' : 'conéctalo para que dé play', '#seccionMusica'],
+    ['✉️', 'Google (Gmail, Calendar, Drive)', google.conectado(), google.disponible() ? '' : 'solo en la app', '#googleConectar'],
+    ['📨', 'Telegram', telegram.configurado(), 'avisos al celular', '#tgToken'],
+    ['📓', 'Notion', notion.configurado(), '', '#notionToken'],
+    ['💻', 'Mac (Claude Code)', !!mac.vivo, mac.configurado() ? (mac.vivo ? 'conectado' : 'sin conexión ahora') : 'Jira, MAIA, Figma', '#macDireccion'],
+  ];
+  $('#conexiones').innerHTML = filas
+    .map(([ic, n, ok, nota, ir]) => `<li data-ir="${ir}">${ok ? '✅' : '⚪'} ${ic} ${n}${nota ? `<small>${nota}</small>` : ''}</li>`)
+    .join('');
+}
+$('#conexiones').addEventListener('click', (e) => {
+  const li = e.target.closest('[data-ir]');
+  if (li) $(li.dataset.ir)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
 $('#musicaVolver').addEventListener('click', () => window.TrocoNativo?.pedirPermisoVolver?.());
 document.addEventListener('visibilitychange', () => !document.hidden && $('#ajustes').open && pintarMusica());
 

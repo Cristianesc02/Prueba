@@ -279,3 +279,10 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 .tc-botones .principal.copiado { background: #6be675; }
 .tc-nota { color: var(--suave); font-size: 14px; }
 .panel .p-cabeza h2:empty { display: none; }
+
+/* Ajustes: resumen de conexiones y campo para copiar */
+.conexiones { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.conexiones li { padding: 10px 12px; border: 1px solid var(--borde); border-radius: 12px; cursor: pointer; font-size: 15px; }
+.conexiones li small { display: block; color: var(--suave); font-size: 13px; }
+.copiar { display: flex; gap: 8px; margin: 6px 0; }
+.copiar input { flex: 1; font-size: 13px; }

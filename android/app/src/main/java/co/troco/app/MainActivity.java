@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     // El puente HTTP (para lo que no deja llamar desde la página, como Notion) solo habla con estos servidores.
     static final String[] HOSTS_PERMITIDOS = {"api.notion.com"};
     private String idGooglePendiente;
+    private String enlaceSpotify; // troco://spotify?code=… que llega de Chrome al conectar Spotify
 
     private WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -153,6 +154,22 @@ public class MainActivity extends Activity {
             faltan.add(Manifest.permission.POST_NOTIFICATIONS);
         if (!faltan.isEmpty()) requestPermissions(faltan.toArray(new String[0]), PEDIR_MIC);
         web.loadUrl(URL);
+        recibirEnlace(getIntent());
+    }
+
+    // Spotify devuelve el inicio de sesión a troco://spotify?code=… (vía spotify.html en Chrome).
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        recibirEnlace(i);
+    }
+
+    private void recibirEnlace(Intent i) {
+        Uri u = i == null ? null : i.getData();
+        if (u == null || !"troco".equals(u.getScheme()) || !"spotify".equals(u.getHost())) return;
+        enlaceSpotify = u.toString();
+        evento("spotify", "", "codigo", enlaceSpotify);
     }
 
     // ---------- Permisos ----------
@@ -700,6 +717,21 @@ public class MainActivity extends Activity {
                 }
                 case "buscar":
                     return buscarEnSpotify(consulta);
+                case "abrir": {
+                    // Abre Spotify para que aparezca como dispositivo (la API le da play); luego vuelve.
+                    Intent li = getPackageManager().getLaunchIntentForPackage(SPOTIFY);
+                    if (li == null) return "ninguna";
+                    try {
+                        startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception e) {
+                        return "ninguna";
+                    }
+                    if (volver) ui.postDelayed(MainActivity.this::volverATroco, 6000);
+                    return "spotify";
+                }
+                case "volver":
+                    ui.postDelayed(MainActivity.this::volverATroco, 1200);
+                    return "ok";
                 case "pausar": if (!controlPorSesion("pausar")) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PAUSE); return "ok";
                 case "seguir": if (!controlPorSesion("seguir")) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PLAY); return "ok";
                 case "siguiente": if (!controlPorSesion("siguiente")) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_NEXT); return "ok";
@@ -778,6 +810,23 @@ public class MainActivity extends Activity {
                 return "ok";
             } catch (Exception e) {
                 return "no";
+            }
+        }
+
+        @JavascriptInterface
+        public String spotifyPendiente() {
+            String e = enlaceSpotify;
+            enlaceSpotify = null;
+            return e;
+        }
+
+        // Inicio de sesión de Spotify en Chrome (solo esa dirección).
+        @JavascriptInterface
+        public void abrirAutorizacion(String url) {
+            if (url == null || !url.startsWith("https://accounts.spotify.com/authorize?")) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) {
             }
         }
 

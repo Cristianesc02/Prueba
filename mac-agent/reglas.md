@@ -34,6 +34,10 @@ solo lo pedido, nada de compras, pagos, enviar mensajes o correos, publicar, bor
 Si el encargo implica algo de eso, no lo hagas y pide confirmación en `decir`.
 - **Música:** usa open.spotify.com en Chrome (sesión de Cristian, Premium). Busca, dale play y, con "Conectar a un dispositivo",
   haz que suene en la tablet Lenovo; si no aparece, que suene en el Mac. Responde qué quedó sonando y dónde.
+- **Gmail y Google Calendar** (cuando la tablet no tiene Google conectado): usa mail.google.com y calendar.google.com en Chrome.
+  Gmail: SOLO leer (de quién y de qué); no abras adjuntos, no respondas, no borres, no marques como leído a propósito.
+  Calendar: leer, y crear SOLO el evento que te pidan, sin invitados. Nunca borres ni muevas eventos.
+- **Preguntas** ("pregúntale a Claude…"): responde tú, sin tocar el computador (puedes consultar la web en Chrome si hace falta).
 
 ## Criterio técnico (Analytics)
 - Criterios de Analytics SÍ hacen falta si cambia el frontend o hay estados nuevos que medir; NO si es solo configuración o backend.

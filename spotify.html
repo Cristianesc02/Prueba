@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Troco · Spotify</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1220; color: #eaf6ff; font: 18px/1.5 system-ui, sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+    a { display: inline-block; margin-top: 18px; padding: 16px 28px; border-radius: 999px; background: #1ed760; color: #04140a; font-weight: 800; text-decoration: none; font-size: 20px; }
+    p { max-width: 520px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="titulo">✔ Spotify conectado</h1>
+    <p id="texto">Toca el botón para volver a Troco.</p>
+    <a id="volver" href="#">Volver a Troco</a>
+  </main>
+  <script>
+    // Spotify te trae aquí después de aceptar. Esta página le pasa el código a la app de Troco.
+    const q = location.search;
+    if (/error=/.test(q)) {
+      document.getElementById('titulo').textContent = 'No se conectó Spotify';
+      document.getElementById('texto').textContent = 'No aceptaste el permiso. Vuelve a Troco y toca «Conectar Spotify» otra vez.';
+    }
+    const app = 'intent://spotify' + q + '#Intent;scheme=troco;package=co.troco.app;end';
+    document.getElementById('volver').href = app;
+    if (/TrocoApp/.test(navigator.userAgent)) {
+      // Abierta dentro de la app: deja el código para que la página principal lo recoja.
+      localStorage.setItem('troco.spotify.enlace', location.href);
+      location.replace('./');
+    } else if (/Android/.test(navigator.userAgent)) setTimeout(() => (location.href = app), 300);
+    else if (q) {
+      localStorage.setItem('troco.spotify.enlace', location.href);
+      document.getElementById('volver').href = './';
+    }
+  </script>
+</body>
+</html>

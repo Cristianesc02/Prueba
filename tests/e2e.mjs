@@ -597,6 +597,68 @@ check('Telegram: ignora mensajes de otros chats', !pedidosLLM.flat().some((t) =>
 check('con la app al día no muestra aviso de actualización', !(await p8.$('#actualizar')));
 
 
+// ===== Spotify con la cuenta conectada: conectar (código → llaves) y "pon música de Karol G" por la API =====
+const ps = await ctx.newPage();
+ps.on('pageerror', (e) => errores.push('spotify: ' + e.message));
+await ps.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false, v2: true }));
+  localStorage.setItem('troco.telegram', JSON.stringify({ token: '1:abc', chat: '42', alertas: true }));
+  localStorage.setItem('troco.spotify.v1', JSON.stringify({ clientId: '0123456789abcdef0123456789abcdef', verificador: 'v'.repeat(64), estado: 'xyz' }));
+  window.__musica = [];
+  window.TrocoNativo = {
+    escuchar() {}, dejarDeEscuchar() {}, voces: () => '[]', hablar() {}, callar() {},
+    programarAlarma() {}, cancelarAlarma() {}, configurarTelegram() {}, version: () => 7,
+    musica: (...a) => (window.__musica.push(a), a[0] === 'abrir' && (window.__abierto = true), 'spotify'),
+    spotifyPendiente: () => 'troco://spotify?code=abc123&state=xyz',
+  };
+});
+const spot = { token: [], play: [], abrioAntes: null };
+await ps.route('https://accounts.spotify.com/api/token', (r) => {
+  spot.token.push(Object.fromEntries(new URLSearchParams(r.request().postData())));
+  r.fulfill({ json: { access_token: 'AT', refresh_token: 'RT', expires_in: 3600 } });
+});
+await ps.route('https://api.spotify.com/v1/**', async (r) => {
+  const u = new URL(r.request().url());
+  if (u.pathname.endsWith('/me/player/devices'))
+    return r.fulfill({ json: { devices: (await ps.evaluate(() => !!window.__abierto)) ? [{ id: 'tab1', name: 'Lenovo Tab', type: 'Tablet', is_active: false }, { id: 'mac', name: 'MacBook', type: 'Computer', is_active: true }] : [] } });
+  if (u.pathname.endsWith('/search')) return r.fulfill({ json: { artists: { items: [{ name: 'KAROL G', uri: 'spotify:artist:kg', type: 'artist' }] }, tracks: { items: [{ name: 'Provenza', uri: 'spotify:track:pv', artists: [{ name: 'KAROL G' }] }] } } });
+  if (u.pathname.endsWith('/me/player/shuffle')) return r.fulfill({ status: 204 });
+  if (u.pathname.endsWith('/me/player/play')) {
+    spot.play.push({ device: u.searchParams.get('device_id'), cuerpo: JSON.parse(r.request().postData() || '{}'), auth: r.request().headers().authorization });
+    return r.fulfill({ status: 204 });
+  }
+  r.fulfill({ status: 404, json: { error: { message: 'no' } } });
+});
+let entregadoS = false;
+await ps.route('https://api.telegram.org/**', (r) => {
+  if (r.request().url().includes('/getUpdates')) {
+    const lote = entregadoS ? [] : [{ update_id: 9, message: { chat: { id: 42 }, text: 'pon música de Karol G' } }];
+    entregadoS = true;
+    return r.fulfill({ json: { ok: true, result: lote } });
+  }
+  r.fulfill({ json: { ok: true } });
+});
+await ps.route('https://api.groq.com/openai/v1/models', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }] } }));
+await ps.route('https://api.groq.com/openai/v1/chat/completions', (r) => {
+  const body = JSON.parse(r.request().postData());
+  const ultimo = body.messages[body.messages.length - 1];
+  if (ultimo.role === 'user') return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'm1', type: 'function', function: { name: 'musica', arguments: '{"accion":"reproducir","que":"Karol G"}' } }] } }] } });
+  return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Listo.' } }] } });
+});
+await ps.route('**/version.json', (r) => r.fulfill({ json: { apk: 7 } }));
+await ps.goto(URL_APP);
+await ps.waitForFunction(() => JSON.parse(localStorage.getItem('troco.spotify.v1') || '{}').refresh === 'RT', null, { timeout: 8000 }).catch(() => {});
+const guardado = await ps.evaluate(() => JSON.parse(localStorage.getItem('troco.spotify.v1') || '{}'));
+check('Spotify: al volver de Chrome cambia el código por las llaves (PKCE, sin secreto)', guardado.refresh === 'RT' && spot.token[0]?.code === 'abc123' && spot.token[0]?.code_verifier === 'v'.repeat(64) && !spot.token[0]?.client_secret, JSON.stringify(spot.token));
+await ps.waitForFunction(() => true);
+for (let i = 0; i < 60 && !spot.play.length; i++) await ps.waitForTimeout(250);
+check('Spotify: "pon música de Karol G" busca y le da play a la artista en la tablet', spot.play[0]?.device === 'tab1' && spot.play[0]?.cuerpo?.context_uri === 'spotify:artist:kg' && spot.play[0]?.auth === 'Bearer AT', JSON.stringify(spot.play));
+check('Spotify: si estaba cerrado lo abre para que aparezca y luego vuelve a Troco', (await ps.evaluate(() => window.__musica.map((m) => m[0]))).join() === 'abrir,volver', JSON.stringify(await ps.evaluate(() => window.__musica)));
+await ps.close();
+
+
 // ===== Groq lleno (429) → cambia de modelo · pastilla 8 am y 8 pm · nota repetida · interrumpir con la voz =====
 const p9 = await ctx.newPage();
 p9.on('pageerror', (e) => errores.push('p9: ' + e.message));

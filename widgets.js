@@ -60,6 +60,7 @@ const ESTILO = {
   musica: { icono: '🎵', titulo: 'Poniendo música', destino: null },
   hoja: { icono: '📊', titulo: 'Google Sheets', destino: null },
   mac: { icono: '💻', titulo: 'Encargado al Mac', destino: null },
+  claude: { icono: '✳️', titulo: 'Le pregunto a Claude', destino: null },
   notion: { icono: '📓', titulo: 'Guardado en Notion', destino: null },
   evento: { icono: '📅', titulo: 'Evento agendado', destino: null },
   drive: { icono: '☁️', titulo: 'Google Drive', destino: null },

@@ -44,6 +44,12 @@
       </header>
 
       <section>
+        <h2>Conexiones</h2>
+        <ul id="conexiones" class="conexiones"></ul>
+        <p class="ayuda">Toca una para ir a su sección.</p>
+      </section>
+
+      <section>
         <h2>Conexión</h2>
         <label>Cerebro
           <select id="motor">
@@ -94,7 +100,19 @@
 
       <section id="seccionMusica">
         <h2>Música (Spotify)</h2>
-        <p class="ayuda">Troco le pide a Spotify que busque y reproduzca. Como Spotify se abre encima, dale este permiso una vez para que Troco vuelva solo a la pantalla: toca <b>Permitir volver a Troco</b> → activa <b>Troco</b> → regresa.</p>
+        <p class="ayuda"><b>Para que Troco le dé play solo (con tu Spotify Premium), conéctalo una vez:</b><br>
+        1. Entra a <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> con tu cuenta de Spotify → <b>Create app</b>.<br>
+        2. <b>App name</b>: Troco · <b>App description</b>: Asistente · en <b>Redirect URIs</b> pega esta dirección y toca <b>Add</b>:</p>
+        <div class="copiar"><input id="spotifyRedireccion" readonly><button type="button" id="spotifyCopiar">Copiar</button></div>
+        <p class="ayuda">3. Marca <b>Web API</b>, acepta los términos y toca <b>Save</b>.<br>
+        4. Copia el <b>Client ID</b> que aparece arriba, pégalo aquí y toca <b>Conectar Spotify</b>. Se abre Spotify: dale <b>Aceptar</b> y luego <b>Volver a Troco</b>.</p>
+        <label>Client ID de Spotify <input id="spotifyId" autocomplete="off" placeholder="32 letras y números"></label>
+        <div class="botones">
+          <button type="button" id="spotifyConectar">🎵 Conectar Spotify</button>
+          <button type="button" id="spotifyProbar">▶️ Probar: pon música</button>
+        </div>
+        <p id="spotifyEstado" class="ayuda"></p>
+        <p class="ayuda">Sin conectar, Troco le pide a la app de Spotify que busque (a veces solo la abre). Como Spotify se abre encima, dale este permiso una vez para que Troco vuelva solo: toca <b>Permitir volver a Troco</b> → activa <b>Troco</b> → regresa.</p>
         <div class="botones">
           <button type="button" id="musicaVolver">↩️ Permitir volver a Troco</button>
         </div>
