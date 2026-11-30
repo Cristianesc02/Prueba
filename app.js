@@ -106,6 +106,7 @@ const mayus = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const sinTildeA = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 // ---------- Trabajo (LLA): se atiende en la tablet (memoria) o en el Mac (Claude); NUNCA va a Groq ----------
 let ultimoTicket = null;
+let ultimoDelMac = null; // { decir, detalle, cuando } para "¿ya quedaron?" / "¿qué te dijo la Mac?"
 let porConfirmar = null; // { texto } esperando un "sí"
 function hablarAhora(texto) {
   if (sesion?.decirYa) return sesion.decirYa(texto);
@@ -119,6 +120,7 @@ function encargarAlMac(texto) {
       alAvance: (f) => hablarAhora(f),
       alTerminar: (r) => {
         cara.haciendo(null);
+        ultimoDelMac = { ...r, cuando: Date.now() };
         if (r.tickets?.length) trabajo.fusionar(r.tickets);
         if (r.detalle) {
           // Textos para Jira y tablas: en pantalla con botón de copiar, y al Telegram para pegarlos desde el PC.
@@ -162,6 +164,22 @@ function atajoTrabajo(t, texto) {
       return listo('Va.', 'trabajo');
     }
   }
+  // "¿Ya quedaron?" / "¿cómo vas?" / "¿ya terminaste?": cómo va lo que le encargó al Mac.
+  if (/^(ya (quedaron|quedo|quedaste|terminaste|termino|esta|estan|acabaste)|como vas|como va (eso|la mac)|en que vas|que paso con (eso|lo de la mac)|que te dijo la mac|que dijo la mac)/.test(t)) {
+    if (mac.tareas.size) {
+      const min = Math.max(1, Math.round((Date.now() - Math.min(...[...mac.tareas.values()].map((x) => x.inicio))) / 60000));
+      return listo(`Todavía estoy en eso, llevo ${min} ${min === 1 ? 'minuto' : 'minutos'}. Te aviso apenas termine.`, 'trabajo');
+    }
+    if (ultimoDelMac) return listo(`Sí: ${ultimoDelMac.decir}`, 'trabajo');
+    return listo('No tengo nada pendiente en el Mac.', 'trabajo');
+  }
+  // "Ese quedó para John" / "el 48733 es de Sofía": se anota a quién quedó.
+  const quien = t.match(/(?:quedo|queda|quedaron|es|lo tiene|asignado a|asignada a) (?:para |de |a )?([a-zñ]{3,15})$/);
+  if (quien && ultimoTicket && !/(listo|hecho|creado|creados|bien|nuevo|rejected)$/.test(t)) {
+    const nombre = quien[1].charAt(0).toUpperCase() + quien[1].slice(1);
+    trabajo.registrar({ key: ultimoTicket, asignado: nombre });
+    return listo(`Va, el ${ultimoTicket.split('-')[1]} quedó para ${nombre}.`, 'trabajo');
+  }
   // "Ese ya lo pasamos a rejected"
   if (/(rejected|rechazado|rechazamos|lo pasamos a|queda fuera)/.test(t) && ultimoTicket) {
     trabajo.registrar({ key: ultimoTicket, estado: 'rechazado' });
@@ -187,7 +205,7 @@ function atajoTrabajo(t, texto) {
     return listo(`El ${num[1]} no lo tengo registrado, y el Mac no está prendido para revisarlo.`, 'trabajo');
   }
   // Cualquier cosa de trabajo (Jira, MAIA, Figma, criterios, textos para Jira) va al Mac, con Claude.
-  if (/\b(jira|maia|mi semana|figma|metac|ticket|tickets|datalayer|data layer|kameleoon|gtm|ga4|criterios|factory|subtarea)\b/.test(t)) {
+  if (/\b(jira|maia|mi semana|figma|metac|ticket|tickets|datalayer|data layer|kameleoon|gtm|ga4|criterios|factory|subtarea|la mac|el mac|al mac|a la mac|computador|computadora)\b/.test(t)) {
     if (!mac.configurado()) return listo('Para eso necesito el Mac conectado. Configúralo en ajustes, en la parte del Mac.', 'trabajo');
     if (mac.vivo === false) return listo('El Mac no está prendido ahora. Te respondo de memoria lo que ya revisamos, pero eso necesita el Mac.', 'trabajo');
     encargarAlMac(texto);

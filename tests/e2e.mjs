@@ -682,7 +682,7 @@ await p10.addInitScript(() => {
   localStorage.setItem('troco.trabajo.v1', JSON.stringify({ tickets: { 'METAC-48733': { key: 'METAC-48733', padre: 'METAC-48730', tipo: 'subtarea de DataLayers', titulo: 'la validación del ZIP y la ciudad en el Billing Address', maia: true, asignado: 'John', actualizado: Date.now() } } }));
   window.__dichos = [];
   window.__alMac = [];
-  const frases = ['es el 48733', 'el 26667', 'no, ese ya lo pasamos a rejected', 'dame un texto para Jira de que no necesitamos criterios de Analytics'];
+  const frases = ['es el 48733', 'el 26667', 'no, ese ya lo pasamos a rejected', 'dame un texto para Jira de que no necesitamos criterios de Analytics', 'ya quedaron?', 'dile a la Mac que me cree una tarea en Mi Semana para mañana'];
   let k = 0;
   let esperando = false;
   const emitir = (o, ms = 30) => setTimeout(() => window.__trocoNativo?.(o), ms);
@@ -735,8 +735,12 @@ await p10.waitForFunction(() => window.__dichos.some((d) => d.includes('queda fu
 const t10 = await p10.evaluate(() => JSON.parse(localStorage.getItem('troco.trabajo.v1')).tickets['METAC-26667']);
 check('"ya lo pasamos a rejected": lo anota y no lo revisa', t10?.estado === 'rechazado', JSON.stringify(t10));
 await p10.waitForSelector('.panel .copiable', { timeout: 15000 });
-check('texto para Jira: va al Mac y vuelve en inglés, listo para copiar', (await p10.textContent('.copiable')).startsWith('No new Analytics criteria') && (await p10.evaluate(() => window.__alMac.length)) === 1);
+check('texto para Jira: va al Mac y vuelve en inglés, listo para copiar', (await p10.textContent('.copiable')).startsWith('No new Analytics criteria') && (await p10.evaluate(() => window.__alMac.length)) >= 1);
 if (SHOTS) await p10.screenshot({ path: `${SHOTS}/12-texto-jira.png` });
+await p10.waitForFunction(() => window.__dichos.some((d) => d.startsWith('Sí: Listo') || d.startsWith('Todavía estoy en eso')), null, { timeout: 15000 });
+check('"¿ya quedaron?": dice cómo va el encargo del Mac (o qué salió)', true);
+await p10.waitForFunction(() => window.__alMac.length === 2, null, { timeout: 15000 });
+check('"dile a la Mac que me cree una tarea en Mi Semana": se lo encarga al Mac', (await p10.evaluate(() => window.__alMac[1])).includes('Mi Semana'));
 check('nada del trabajo de LLA le llegó a Groq', !aGroq.some((b) => /48733|26667|Jira|criterios/i.test(b)), aGroq.length + ' llamadas');
 
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
