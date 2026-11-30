@@ -10,6 +10,10 @@ Asistente personal con cara animada para la tablet. Le hablas, te responde con v
 2. **Abrirlo en la tablet**: en Chrome entra a esa dirección → menú ⋮ → **Agregar a pantalla principal** → **Instalar**. Desde ahí abre a pantalla completa con su ícono.
 3. **Ponerle la clave gratis**: entra a [console.groq.com/keys](https://console.groq.com/keys) con tu cuenta de Google → **Create API Key** → cópiala. En Troco toca ⚙ (arriba a la derecha), pégala en **Clave gratis de Groq** → **Probar conexión** → **Guardar**.
 
+## App de Android (recomendada)
+
+En la tablet abre `https://cristianesc02.github.io/Prueba/troco.apk` (o ⚙ → **Descargar la app de Troco**) e instálala. Android pedirá permitir instalar desde Chrome y Play Protect puede avisar que es una app desconocida: **Más detalles → Instalar de todas formas**. La app abre la misma página (se actualiza sola) pero usa el oído y las voces de Android: escucha sin tocar, sin "bip", con todas las voces del sistema. Su memoria es aparte de la de Chrome: para pasar tus notas usa ⚙ → Copia de seguridad en Chrome y ⚙ → Restaurar en la app.
+
 ## Usarlo
 
 | Haces | Troco |

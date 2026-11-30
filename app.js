@@ -459,6 +459,7 @@ const dlg = $('#ajustes');
 $('#engranaje').addEventListener('click', abrirAjustes);
 
 function abrirAjustes() {
+  $('#seccionApp').hidden = esApp;
   dormir();
   $('#clave').value = clave();
   for (const k of ['nombre', 'personalidad', 'colorOjos', 'segundosParaDormir', 'ciudad', 'tonoVoz', 'velocidadVoz']) $('#' + k).value = ajustes[k];
