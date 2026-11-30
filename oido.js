@@ -30,7 +30,8 @@ export function crearDetector(nombre = 'Troco') {
 }
 
 export class Oido {
-  constructor({ nombre, alOir, alEstado, alEscuchar }) {
+  constructor({ nombre, alOir, alEstado, alEscuchar, alMic }) {
+    this.alMic = alMic; // true cuando el micrófono de verdad está captando
     this.detectar = crearDetector(nombre);
     this.alOir = alOir;
     this.alEstado = alEstado || (() => {});
@@ -44,15 +45,38 @@ export class Oido {
     return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   }
 
-  iniciar() {
+  async iniciar() {
     if (this.activo || !this.disponible()) return;
     this.activo = true;
     this.alEstado(true);
+    // Abre y suelta el micrófono una vez (como hace la conversación, que sí funciona en Android).
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => t.stop());
+    } catch {}
+    await new Promise((r) => setTimeout(r, 400));
+    if (!this.activo) return;
+    this.ultimaSenal = Date.now();
+    // Vigilante: en Android el reconocedor a veces queda "vivo" pero sordo; si no da señales, se reinicia.
+    clearInterval(this._vigia);
+    this._vigia = setInterval(() => {
+      if (this.activo && Date.now() - this.ultimaSenal > 12000) {
+        this.reinicios = (this.reinicios || 0) + 1;
+        const r = this.rec;
+        this.rec = null;
+        try {
+          r?.abort();
+        } catch {}
+        this.ultimaSenal = Date.now();
+        this.#ciclo();
+      }
+    }, 3000);
     this.#ciclo();
   }
 
   parar() {
     this.activo = false;
+    clearInterval(this._vigia);
     clearTimeout(this._t);
     clearTimeout(this._fin);
     const r = this.rec;
@@ -74,6 +98,13 @@ export class Oido {
     rec.interimResults = true;
     let oido = false;
     let texto = '';
+    const senal = () => (this.ultimaSenal = Date.now());
+    rec.onstart = senal;
+    rec.onaudiostart = () => {
+      senal();
+      this.alMic?.(true);
+    };
+    rec.onaudioend = () => this.alMic?.(false);
     const disparar = () => {
       if (!this.activo || this.rec !== rec) return;
       const m = this.detectar(texto);
@@ -81,6 +112,7 @@ export class Oido {
       this.alOir(m ? m.resto : '');
     };
     rec.onresult = (e) => {
+      senal();
       texto = [...e.results].map((r) => r[0].transcript).join(' ');
       const final = e.results[e.results.length - 1].isFinal;
       this.alEscuchar(texto, final);
@@ -95,6 +127,7 @@ export class Oido {
       }
     };
     rec.onerror = (e) => {
+      senal();
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         this.parar();
         this.alEstado(false, 'Necesito permiso del micrófono para escucharte siempre.');
@@ -107,6 +140,8 @@ export class Oido {
       } else if (e.error !== 'no-speech' && e.error !== 'aborted') this.alEscuchar('', false, e.error);
     };
     rec.onend = () => {
+      senal();
+      this.alMic?.(false);
       if (this.rec !== rec) return;
       if (oido) return disparar();
       this.rec = null;

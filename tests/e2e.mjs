@@ -329,10 +329,8 @@ await p3.route('https://api.groq.com/openai/v1/chat/completions', async (r) => {
 });
 await p3.goto(URL_APP);
 await p3.waitForTimeout(400);
-check('oído: pide un primer toque', (await p3.textContent('#pista')).includes('Toca una vez'));
-await p3.keyboard.press('a'); // primer gesto (Chrome lo exige para poder hablar)
-await p3.waitForSelector('#oreja:not([hidden])');
-check('oído: indicador "esperando su nombre" visible', true);
+await p3.waitForSelector('#oreja:not([hidden])', { timeout: 3000 });
+check('oído: empieza a escuchar SIN tocar la pantalla', true);
 check('oído: la pista dice cómo llamarlo (o muestra lo que oye)', /Hola Troco|👂/.test(await p3.textContent('#pista')));
 await p3.waitForSelector('#pista.oyendo');
 check('oído: muestra en pantalla lo que oye', (await p3.textContent('#pista')).includes('yo toco la guitarra'));
@@ -368,7 +366,6 @@ await p4.addInitScript(() => {
 });
 await p4.route('https://api.groq.com/openai/v1/**', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }], choices: [{ message: { role: 'assistant', content: 'ok' } }] } }));
 await p4.goto(URL_APP);
-await p4.keyboard.press('a');
 await p4.waitForFunction(() => window.__dichos.length > 0, null, { timeout: 8000 });
 check('oído: con solo "Hola Troco" contesta en voz alta', /Dime|Hola|Aquí estoy/.test((await p4.evaluate(() => window.__dichos))[0]));
 

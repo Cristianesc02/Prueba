@@ -248,15 +248,23 @@ async function modelos() {
 
 // ---------- Escucha siempre: lo despierta su nombre ----------
 let oido = null;
-let activado = !!navigator.userActivation?.hasBeenActive; // Chrome exige un primer toque para poder hablar
+let activado = !!navigator.userActivation?.hasBeenActive; // Chrome exige un primer toque para poder HABLAR en voz alta
+let bloqueadoSinToque = false; // por si además no deja ESCUCHAR sin ese toque
 function prepararOido() {
   oido?.parar();
   oido = new Oido({
     nombre: ajustes.nombre,
     alOir: (resto) => despertar(resto, true),
     alEstado: (on, msg) => {
+      // Si Chrome no deja escuchar sin un toque, se espera al primer toque y se reintenta.
+      if (msg && !activado) bloqueadoSinToque = true;
+      else if (msg) toast(msg, 6000);
       pintarPista();
-      if (msg) toast(msg, 6000);
+    },
+    alMic: (on) => {
+      const o = $('#oreja');
+      o.textContent = on ? '👂 escuchando…' : '👂 esperando su nombre';
+      o.classList.toggle('vivo', on);
     },
     // Muestra lo que va oyendo: así se sabe si el micrófono funciona y cómo escribe "Troco".
     alEscuchar: (texto, final, error) => {
@@ -270,22 +278,27 @@ function prepararOido() {
 }
 function escucharSiempre() {
   pintarPista();
-  if (!ajustes.escuchaSiempre || sesion || conectando || document.hidden || !oido?.disponible() || !activado) return;
-  oido.iniciar();
+  if (!ajustes.escuchaSiempre || sesion || conectando || document.hidden || !oido?.disponible()) return;
+  if (bloqueadoSinToque && !activado) return;
+  oido.iniciar(); // se intenta aunque no lo hayas tocado
+  pedirPantallaEncendida(); // si la pantalla se apaga, Android corta el micrófono
 }
 function pintarPista() {
   $('#pista').classList.remove('oyendo');
   const oyendo = oido?.activo;
   $('#oreja').hidden = !oyendo || !!sesion;
   $('#pista').textContent = oyendo
-    ? `Di «Hola ${ajustes.nombre}» o toca para hablar`
-    : ajustes.escuchaSiempre && !activado
+    ? activado
+      ? `Di «Hola ${ajustes.nombre}» o toca para hablar`
+      : `Di «Hola ${ajustes.nombre}» (tócame una vez para que pueda responderte en voz alta)`
+    : ajustes.escuchaSiempre && bloqueadoSinToque && !activado
       ? 'Toca una vez para que siempre te escuche'
       : 'Toca para hablar';
 }
 for (const ev of ['pointerdown', 'keydown'])
   document.addEventListener(ev, () => {
     activado = true;
+    pintarPista();
     setTimeout(escucharSiempre, 500);
   });
 
@@ -396,7 +409,8 @@ async function dormir() {
   cara.nivelMic = () => 0;
   cara.setEstado(timers.enfoque?.fase === 'trabajo' ? 'enfocado' : 'durmiendo');
   soltarPantalla();
-  escucharSiempre();
+  // Espera a que Android suelte el micrófono de la conversación antes de volver a escuchar.
+  setTimeout(escucharSiempre, 900);
   // Resumen de la conversación para la memoria (en segundo plano).
   const texto = transcripcion.map((l) => `${l.quien}: ${l.texto.trim()}`).join('\n');
   if (transcripcion.length >= 2 && texto.length > 80) {
@@ -422,11 +436,13 @@ $('#escena').addEventListener('click', () => {
 // ---------- Pantalla encendida mientras conversa ----------
 let wakeLock = null;
 async function pedirPantallaEncendida() {
+  if (wakeLock && !wakeLock.released) return;
   try {
     wakeLock = await navigator.wakeLock?.request('screen');
   } catch {}
 }
 function soltarPantalla() {
+  if (ajustes.escuchaSiempre) return; // esperando su nombre: la pantalla sigue prendida
   wakeLock?.release().catch(() => {});
   wakeLock = null;
 }
