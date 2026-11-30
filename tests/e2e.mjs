@@ -670,6 +670,75 @@ check('interrumpirlo con la voz: se calla', true);
 await p9.waitForFunction(() => window.__dichos.some((d) => d.includes('Son las tres')), null, { timeout: 15000 });
 check('…y atiende lo que le dijiste encima', true);
 
+
+// ===== Trabajo (LLA): conversación real de la sesión; nada de esto va a Groq =====
+const p10 = await ctx.newPage();
+p10.on('pageerror', (e) => errores.push('trabajo: ' + e.message));
+await p10.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false, v2: true, pedidosTelegram: false }));
+  localStorage.setItem('troco.mac', JSON.stringify({ direccion: '192.168.1.20:7777', codigo: '123456' }));
+  localStorage.setItem('troco.trabajo.v1', JSON.stringify({ tickets: { 'METAC-48733': { key: 'METAC-48733', padre: 'METAC-48730', tipo: 'subtarea de DataLayers', titulo: 'la validación del ZIP y la ciudad en el Billing Address', maia: true, asignado: 'John', actualizado: 1 } } }));
+  window.__dichos = [];
+  window.__alMac = [];
+  const frases = ['es el 48733', 'el 26667', 'no, ese ya lo pasamos a rejected', 'dame un texto para Jira de que no necesitamos criterios de Analytics'];
+  let k = 0;
+  let esperando = false;
+  const emitir = (o, ms = 30) => setTimeout(() => window.__trocoNativo?.(o), ms);
+  window.TrocoNativo = {
+    version: () => 7,
+    escuchar(id) {
+      emitir({ tipo: 'oido', id, evento: 'start' });
+      if (esperando || k >= frases.length) return emitir({ tipo: 'oido', id, evento: 'end' }, 120);
+      esperando = true;
+      emitir({ tipo: 'oido', id, evento: 'final', dato: frases[k++] }, 150);
+      emitir({ tipo: 'oido', id, evento: 'end' }, 200);
+    },
+    dejarDeEscuchar() {},
+    voces: () => '[]',
+    hablar(id, texto) {
+      esperando = false;
+      window.__dichos.push(texto);
+      emitir({ tipo: 'voz', id, evento: 'end' }, 40);
+    },
+    callar() {},
+    // Mac simulado (mismo protocolo que mac-agent/servidor.mjs).
+    mac(id, metodo, url, codigo, cuerpo) {
+      const ruta = new URL(url).pathname;
+      const res = (status, body) => emitir({ tipo: 'mac', id, evento: 'respuesta', dato: JSON.stringify({ status, body: JSON.stringify(body) }) });
+      if (codigo !== '123456') return res(401, { error: 'Código incorrecto' });
+      if (ruta === '/salud') return res(200, { ok: true, nombre: 'MacBook-Air-de-Cristian' });
+      if (ruta === '/tareas') {
+        window.__alMac.push(JSON.parse(cuerpo).texto);
+        return res(200, { id: 't1' });
+      }
+      if (ruta === '/tareas/t1') return res(200, { estado: 'listo', resultado: { decir: 'Listo, te dejo el texto en pantalla.', detalle: 'No new Analytics criteria are required for this ticket.' } });
+      res(404, {});
+    },
+  };
+});
+const aGroq = [];
+await p10.route('https://api.groq.com/openai/v1/**', (r) => {
+  aGroq.push(r.request().postData() || '');
+  r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }], choices: [{ message: { role: 'assistant', content: 'ok' } }] } });
+});
+await p10.goto(URL_APP);
+await p10.waitForTimeout(3500); // revisa que el Mac esté prendido
+await p10.click('#escena', { position: { x: 640, y: 400 } });
+await p10.waitForFunction(() => window.__dichos.some((d) => d.includes('48733')), null, { timeout: 15000 });
+const d10 = () => p10.evaluate(() => window.__dichos.join(' | '));
+check('"es el 48733": responde de memoria (padre, MAIA y asignado) en una frase', /48733.*METAC-48730.*MAIA.*John/.test(await d10()), await d10());
+await p10.waitForFunction(() => window.__dichos.some((d) => d.includes('¿Lo reviso en el Mac?')), null, { timeout: 15000 });
+check('"el 26667": no lo tiene y ofrece revisarlo en el Mac', true);
+await p10.waitForFunction(() => window.__dichos.some((d) => d.includes('queda fuera')), null, { timeout: 15000 });
+const t10 = await p10.evaluate(() => JSON.parse(localStorage.getItem('troco.trabajo.v1')).tickets['METAC-26667']);
+check('"ya lo pasamos a rejected": lo anota y no lo revisa', t10?.estado === 'rechazado', JSON.stringify(t10));
+await p10.waitForSelector('.panel .copiable', { timeout: 15000 });
+check('texto para Jira: va al Mac y vuelve en inglés, listo para copiar', (await p10.textContent('.copiable')).startsWith('No new Analytics criteria') && (await p10.evaluate(() => window.__alMac.length)) === 1);
+if (SHOTS) await p10.screenshot({ path: `${SHOTS}/12-texto-jira.png` });
+check('nada del trabajo de LLA le llegó a Groq', !aGroq.some((b) => /48733|26667|Jira|criterios/i.test(b)), aGroq.length + ' llamadas');
+
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
 
 await browser.close();

@@ -1,0 +1,9 @@
+{
+  "name": "troco-mac",
+  "version": "1.0.0",
+  "description": "Cerebro de trabajo de Troco en el Mac: recibe encargos de la tablet y los hace con Claude Code (Jira solo lectura, MAIA, Chrome visible).",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node servidor.mjs", "test": "node prueba.mjs" }
+}

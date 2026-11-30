@@ -9,6 +9,8 @@ import { Oido } from './oido.js';
 import { esApp, alarmas } from './nativo.js';
 import * as agenda from './agenda.js';
 import * as ambiente from './ambiente.js';
+import { trabajo, clave as claveTicket } from './trabajo.js';
+import { mac } from './mac.js';
 import { telegram, notion, google } from './integraciones.js';
 import { MODELOS_CLAUDE, probarClaude } from './claude.js';
 
@@ -53,7 +55,9 @@ function subtitulo(quien, texto) {
   if (subtituloDe !== quien) el.textContent = '';
   subtituloDe = quien;
   el.className = quien;
-  el.textContent = (el.textContent + texto).slice(-220);
+  const previo = el.textContent;
+  const sep = quien === 'el' && previo && !/\s$/.test(previo) && !/^\s/.test(texto) ? ' ' : '';
+  el.textContent = (previo + sep + texto).slice(-220);
 }
 
 // ---------- Temporizadores y pomodoro (sobreviven a recargar la página) ----------
@@ -100,10 +104,98 @@ const mayus = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 // ---------- Atajos: órdenes simples que se hacen al instante, sin preguntarle al modelo ----------
 const sinTildeA = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+// ---------- Trabajo (LLA): se atiende en la tablet (memoria) o en el Mac (Claude); NUNCA va a Groq ----------
+let ultimoTicket = null;
+let porConfirmar = null; // { texto } esperando un "sí"
+function hablarAhora(texto) {
+  if (sesion?.decirYa) return sesion.decirYa(texto);
+  decirPrueba(texto, { vozSistema: ajustes.vozSistema, tonoVoz: ajustes.tonoVoz, velocidadVoz: ajustes.velocidadVoz });
+}
+function encargarAlMac(texto) {
+  w.tarjetaVuela('mac', texto.slice(0, 80), 'en el Mac');
+  cara.haciendo('trabajo_mac');
+  return mac
+    .encargar(texto, { tickets: trabajo.resumen(), hoy: new Date().toLocaleString('es-CO') }, {
+      alAvance: (f) => hablarAhora(f),
+      alTerminar: (r) => {
+        cara.haciendo(null);
+        if (r.tickets?.length) trabajo.fusionar(r.tickets);
+        if (r.detalle) {
+          // Textos para Jira y tablas: en pantalla con botón de copiar, y al Telegram para pegarlos desde el PC.
+          w.panelHTML(
+            '💻 Del Mac',
+            `<div class="bloque" style="--i:0"><pre class="copiable">${w.esc(r.detalle)}</pre><button type="button" class="principal" data-copiar>📋 Copiar</button></div>`,
+            (e) => e.target.dataset?.copiar !== undefined && navigator.clipboard?.writeText(r.detalle).then(() => toast('Copiado ✔')),
+          );
+          if (telegram.configurado()) telegram.enviar(r.detalle).catch(() => {});
+        }
+        cara.reaccionar(r.error ? 'triste' : 'asentir');
+        hablarAhora(r.decir || 'Listo.');
+      },
+    })
+    .catch((e) => {
+      cara.haciendo(null);
+      hablarAhora(e.message);
+    });
+}
+function atajoTrabajo(t, texto) {
+  const listo = (decir, accion) => ({ decir, accion });
+  // "Olvídalo" / "mentiras": cortar de inmediato.
+  if (/^(olvidalo|olvida eso|mentiras|dejalo|dejalo asi|cancela eso|para eso|ya no|no nada)( ya lo tenemos)?$/.test(t) && (mac.tareas.size || porConfirmar)) {
+    porConfirmar = null;
+    mac.cancelarTodo();
+    return listo('Va, lo dejo.', 'trabajo');
+  }
+  if (porConfirmar) {
+    if (/^(si|sii|dale|de una|hagale|hagamosle|revisalo|claro|ok|okey|listo|va)\b/.test(t)) {
+      const p = porConfirmar;
+      porConfirmar = null;
+      encargarAlMac(p.texto);
+      return listo('Va, lo reviso.', 'trabajo');
+    }
+    if (/^(no|nah|nop|tranquilo)\b/.test(t)) {
+      porConfirmar = null;
+      if (/(rejected|rechaz|fuera)/.test(t) && ultimoTicket) {
+        trabajo.registrar({ key: ultimoTicket, estado: 'rechazado' });
+        return listo('Melo, ese queda fuera. ¿Algún otro?', 'trabajo');
+      }
+      return listo('Va.', 'trabajo');
+    }
+  }
+  // "Ese ya lo pasamos a rejected"
+  if (/(rejected|rechazado|rechazamos|lo pasamos a|queda fuera)/.test(t) && ultimoTicket) {
+    trabajo.registrar({ key: ultimoTicket, estado: 'rechazado' });
+    return listo('Melo, ese queda fuera. ¿Algún otro?', 'trabajo');
+  }
+  // "Es el 48733" / "hay otra que es 48728" / "¿el 26667 ya está?"
+  const num = t.match(/\b(?:metac\s*)?(\d{4,6})\b/);
+  if (num && !/(dolar|peso|euro|minuto|segundo|hora|volumen|por ciento)/.test(t)) {
+    const k = claveTicket(num[0]);
+    ultimoTicket = k;
+    const f = trabajo.frase(k);
+    if (f) return listo(f, 'trabajo');
+    if (mac.vivo) {
+      porConfirmar = { texto: `Revisa el ticket ${k} en Jira (solo lectura) y en MAIA: dime en una frase de qué ticket padre es, si ya está en MAIA y a quién está asignado su tarea en Mi Semana. Registra lo que encuentres.` };
+      return listo('Ese no está entre los que tengo, así que parece nuevo. ¿Lo reviso en el Mac?', 'trabajo');
+    }
+    return listo(`El ${num[1]} no lo tengo registrado, y el Mac no está prendido para revisarlo.`, 'trabajo');
+  }
+  // Cualquier cosa de trabajo (Jira, MAIA, Figma, criterios, textos para Jira) va al Mac, con Claude.
+  if (/\b(jira|maia|mi semana|figma|metac|ticket|tickets|datalayer|data layer|kameleoon|gtm|ga4|criterios|factory|subtarea)\b/.test(t)) {
+    if (!mac.configurado()) return listo('Para eso necesito el Mac conectado. Configúralo en ajustes, en la parte del Mac.', 'trabajo');
+    if (mac.vivo === false) return listo('El Mac no está prendido ahora. Te respondo de memoria lo que ya revisamos, pero eso necesita el Mac.', 'trabajo');
+    encargarAlMac(texto);
+    return listo('Va, lo reviso.', 'trabajo');
+  }
+  return null;
+}
+
 async function atajo(texto) {
   const t = sinTildeA(texto).replace(/^(oye |hola )?troco /, '');
   const num = (re, def) => +((t.match(re) || [])[1] || def);
   const listo = (decir, accion) => ({ decir, accion });
+  const deTrabajo = atajoTrabajo(t, texto);
+  if (deTrabajo) return deTrabajo;
   if (/^(pausa|pausala|para la musica|deten la musica|pausa la musica|quita la musica)$/.test(t)) return app.musica({ accion: 'pausar' }), listo('Listo.', 'musica');
   if (/(siguiente cancion|la siguiente|pasa la cancion|cambia la cancion|otra cancion)/.test(t)) return app.musica({ accion: 'siguiente' }), listo('Va la siguiente.', 'musica');
   if (/(cancion anterior|la anterior)$/.test(t)) return app.musica({ accion: 'anterior' }), listo('Va la anterior.', 'musica');
@@ -1013,6 +1105,9 @@ function abrirAjustes() {
   $('#mostrarSubtitulos').checked = ajustes.mostrarSubtitulos;
   $('#escuchaSiempre').checked = ajustes.escuchaSiempre;
   pintarMusica();
+  $('#macDireccion').value = mac.config().direccion || '';
+  $('#macCodigo').value = mac.config().codigo || '';
+  $('#macEstado').textContent = mac.vivo ? '✔ Conectado' : mac.configurado() ? 'Sin conexión ahora' : '';
   $('#ambienteSel').innerHTML = Object.entries(ambiente.AMBIENTES).map(([k, v]) => `<option value="${k}" ${k === (ajustes.ambiente || 'auto') ? 'selected' : ''}>${v}</option>`).join('');
   $('#motor').value = ajustes.motor;
   $('#claveClaude').value = localStorage.getItem('troco.clave.claude') || '';
@@ -1183,6 +1278,19 @@ function mostrarMotor() {
 $('#motor').addEventListener('change', mostrarMotor);
 
 // ---------- Ajustes de conexiones ----------
+// ---------- Mac (trabajo) ----------
+$('#macProbar').addEventListener('click', async () => {
+  const out = $('#macEstado');
+  mac.guardar($('#macDireccion').value, $('#macCodigo').value);
+  out.textContent = 'Buscando el Mac…';
+  try {
+    const r = await mac.salud();
+    out.textContent = `✔ Conectado con ${r.nombre || 'el Mac'}.`;
+  } catch (e) {
+    out.textContent = '✖ ' + e.message;
+  }
+});
+
 // ---------- Música: permisos ----------
 function pintarMusica() {
   const N = window.TrocoNativo;

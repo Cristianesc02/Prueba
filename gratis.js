@@ -407,6 +407,18 @@ export class SesionGratis {
     });
   }
 
+  // Dice algo ya (sin preguntarle al modelo): avisos del Mac, por ejemplo.
+  async decirYa(texto) {
+    const r = this.rec;
+    this.rec = null;
+    try {
+      r?.abort();
+    } catch {}
+    await this.#decir(texto);
+    this.ultimaActividad = Date.now();
+    this.#escuchar();
+  }
+
   saludar() {
     const frases = ['¿Sí? Dime.', '¡Hola! ¿Qué necesitas?', 'Aquí estoy, parce.', '¿Qué más? Dime.'];
     const r = this.rec;

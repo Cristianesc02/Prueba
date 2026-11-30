@@ -637,7 +637,45 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() {
-            return 6;
+            return 7;
+        }
+
+        // Habla con el agente de Troco en el Mac (solo direcciones de la red de la casa).
+        @JavascriptInterface
+        public void mac(String id, String metodo, String url, String codigo, String cuerpo) {
+            new Thread(() -> {
+                HttpURLConnection con = null;
+                try {
+                    URL u = new URL(url);
+                    String h = u.getHost();
+                    boolean local = h.startsWith("192.168.") || h.startsWith("10.") || h.endsWith(".local")
+                        || h.matches("172\\.(1[6-9]|2\\d|3[01])\\..*");
+                    if (!"http".equals(u.getProtocol()) || !local) throw new SecurityException("Solo se permite el Mac de la casa");
+                    con = (HttpURLConnection) u.openConnection();
+                    con.setRequestMethod("POST".equals(metodo) ? "POST" : "GET");
+                    con.setConnectTimeout(5000);
+                    con.setReadTimeout(15000);
+                    con.setRequestProperty("X-Troco-Clave", codigo == null ? "" : codigo);
+                    if (cuerpo != null && !cuerpo.isEmpty()) {
+                        con.setDoOutput(true);
+                        con.setRequestProperty("Content-Type", "application/json");
+                        try (OutputStream os = con.getOutputStream()) {
+                            os.write(cuerpo.getBytes("UTF-8"));
+                        }
+                    }
+                    int codigoHttp = con.getResponseCode();
+                    InputStream in = codigoHttp < 400 ? con.getInputStream() : con.getErrorStream();
+                    String txt = "";
+                    if (in != null) try (Scanner sc = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
+                        txt = sc.hasNext() ? sc.next() : "";
+                    }
+                    evento("mac", id, "respuesta", new JSONObject().put("status", codigoHttp).put("body", txt).toString());
+                } catch (Exception e) {
+                    evento("mac", id, "error", "No pude hablar con el Mac (" + e.getMessage() + ")");
+                } finally {
+                    if (con != null) con.disconnect();
+                }
+            }).start();
         }
 
         @JavascriptInterface

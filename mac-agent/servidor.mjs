@@ -1,0 +1,209 @@
+// Troco · cerebro de trabajo en el Mac.
+// Recibe encargos de la tablet por la Wi-Fi de la casa y los hace con Claude Code (Claude en Chrome, ventana visible).
+// Sin dependencias: solo Node. Arranca con `node servidor.mjs`.
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { networkInterfaces, homedir, hostname } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+
+const AQUI = dirname(fileURLToPath(import.meta.url));
+const CARPETA = join(homedir(), '.troco');
+const CONFIG = join(CARPETA, 'config.json');
+const MEMORIA = join(CARPETA, 'memoria-trabajo.json');
+const PUERTO = +process.env.TROCO_PUERTO || 7777;
+const CLAUDE = process.env.TROCO_CLAUDE || 'claude';
+const MAX_A_LA_VEZ = 2; // como el "segundo agente en paralelo" de la sesión real
+
+mkdirSync(CARPETA, { recursive: true });
+
+// ---------- Emparejamiento: código de 6 dígitos que se pone en la tablet ----------
+function config() {
+  if (!existsSync(CONFIG)) writeFileSync(CONFIG, JSON.stringify({ codigo: String(randomInt(100000, 1000000)) }, null, 2), { mode: 0o600 });
+  return JSON.parse(readFileSync(CONFIG, 'utf8'));
+}
+const { codigo } = config();
+const autorizado = (req) => {
+  const c = Buffer.from(String(req.headers['x-troco-clave'] || ''));
+  const ok = Buffer.from(codigo);
+  return c.length === ok.length && timingSafeEqual(c, ok);
+};
+
+// ---------- Memoria de tickets compartida (tablet + Mac) ----------
+const memoria = () => (existsSync(MEMORIA) ? JSON.parse(readFileSync(MEMORIA, 'utf8')) : { tickets: {} });
+function recordar(lista = []) {
+  const m = memoria();
+  for (const t of lista) if (t?.key) m.tickets[t.key] = { ...(m.tickets[t.key] || {}), ...t, actualizado: Date.now() };
+  writeFileSync(MEMORIA, JSON.stringify(m, null, 2));
+}
+
+// ---------- Tareas ----------
+const tareas = new Map(); // id → { estado, texto, resultado, error, proceso, inicio }
+const cola = [];
+let corriendo = 0;
+let sesionDelDia = { fecha: '', id: null }; // para que recuerde el hilo del día ("ese ya lo pasamos")
+
+const ESQUEMA = {
+  type: 'object',
+  properties: {
+    decir: { type: 'string', description: 'Lo que Troco dice en voz alta: 1-2 frases, español colombiano.' },
+    detalle: { type: 'string', description: 'Texto para pantalla o para copiar (p. ej. texto en inglés para Jira). Vacío si no aplica.' },
+    tickets: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { key: { type: 'string' }, titulo: { type: 'string' }, padre: { type: 'string' }, tipo: { type: 'string' }, maia: { type: 'boolean' }, asignado: { type: 'string' }, estado: { type: 'string' } },
+        required: ['key'],
+      },
+    },
+  },
+  required: ['decir'],
+};
+
+function argumentos(texto, contexto, reanudar) {
+  const m = memoria();
+  const sabido = Object.values(m.tickets).slice(-60).map((t) => `${t.key}${t.padre ? ' (sub de ' + t.padre + ')' : ''}: ${t.titulo || ''} · ${t.estado || ''}${t.maia ? ' · en MAIA' : ''}${t.asignado ? ' · ' + t.asignado : ''}`);
+  const prompt = [
+    `Encargo de Cristian (dicho por voz): "${texto}"`,
+    contexto?.hoy ? `Ahora: ${contexto.hoy}.` : '',
+    contexto?.tickets || sabido.length ? `Lo que Troco ya sabe:\n${contexto?.tickets || ''}\n${sabido.join('\n')}` : '',
+    'Responde SOLO con el JSON del esquema (decir, detalle, tickets).',
+  ].filter(Boolean).join('\n\n');
+  const a = [
+    '-p', prompt,
+    '--output-format', 'json',
+    '--append-system-prompt-file', join(AQUI, 'reglas.md'),
+    '--max-turns', '60',
+    // Solo lo necesario: leer y Claude en Chrome. Nada de comandos ni de editar archivos.
+    '--permission-mode', 'dontAsk',
+    '--allowedTools', 'Read,Glob,Grep,mcp__claude-in-chrome__*',
+    '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
+    '--chrome',
+    '--json-schema', JSON.stringify(ESQUEMA),
+  ];
+  if (reanudar) a.push('--resume', reanudar);
+  return a;
+}
+
+function leerResultado(stdout) {
+  const j = JSON.parse(stdout);
+  let r = j.structured_output;
+  if (!r) {
+    // Por si no vino estructurado: busca el último {...} en el texto.
+    const m = String(j.result || '').match(/\{[\s\S]*\}\s*$/);
+    try {
+      r = m ? JSON.parse(m[0]) : null;
+    } catch {}
+    r ||= { decir: String(j.result || 'Listo.').slice(0, 300) };
+  }
+  return { resultado: r, sesion: j.session_id, costo: j.total_cost_usd };
+}
+
+function correr(id) {
+  const t = tareas.get(id);
+  corriendo++;
+  t.estado = 'trabajando';
+  t.inicio = Date.now();
+  const hoy = new Date().toDateString();
+  const reanudar = sesionDelDia.fecha === hoy && corriendo === 1 ? sesionDelDia.id : null;
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY; // con clave API, Claude en Chrome no funciona: usa la sesión de /login
+  const p = spawn(CLAUDE, argumentos(t.texto, t.contexto, reanudar), { cwd: AQUI, env });
+  t.proceso = p;
+  let out = '';
+  let err = '';
+  p.stdout.on('data', (d) => (out += d));
+  p.stderr.on('data', (d) => (err += d));
+  p.on('close', (code) => {
+    corriendo--;
+    if (t.estado === 'cancelada') return siguiente();
+    try {
+      const { resultado, sesion } = leerResultado(out);
+      if (sesion && (!sesionDelDia.id || sesionDelDia.fecha !== hoy || reanudar)) sesionDelDia = { fecha: hoy, id: sesion };
+      if (resultado.tickets?.length) recordar(resultado.tickets);
+      t.resultado = resultado;
+      t.estado = 'listo';
+      console.log(`✔ ${id} · ${resultado.decir}`);
+    } catch {
+      t.estado = 'error';
+      t.error = code === 0 ? 'Respuesta que no entendí' : (err.trim().split('\n').pop() || `Claude Code terminó con código ${code}`);
+      console.log(`✖ ${id} · ${t.error}`);
+    }
+    siguiente();
+  });
+  p.on('error', (e) => {
+    corriendo--;
+    t.estado = 'error';
+    t.error = e.code === 'ENOENT' ? 'No encontré Claude Code en el Mac (comando "claude").' : e.message;
+    siguiente();
+  });
+}
+function siguiente() {
+  while (corriendo < MAX_A_LA_VEZ && cola.length) correr(cola.shift());
+}
+
+// ---------- HTTP ----------
+const json = (res, status, obj) => {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(obj));
+};
+const cuerpo = (req) =>
+  new Promise((ok, mal) => {
+    let b = '';
+    req.on('data', (d) => {
+      b += d;
+      if (b.length > 200_000) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        ok(b ? JSON.parse(b) : {});
+      } catch (e) {
+        mal(e);
+      }
+    });
+  });
+
+const servidor = createServer(async (req, res) => {
+  if (!autorizado(req)) return json(res, 401, { error: 'Código incorrecto' });
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (req.method === 'GET' && url.pathname === '/salud') return json(res, 200, { ok: true, nombre: hostname().replace(/\.local$/, ''), trabajando: corriendo, en_cola: cola.length });
+    if (req.method === 'POST' && url.pathname === '/tareas') {
+      const { texto, contexto } = await cuerpo(req);
+      if (!texto) return json(res, 400, { error: 'Falta el encargo' });
+      const id = randomUUID().slice(0, 8);
+      tareas.set(id, { estado: 'en_cola', texto: String(texto).slice(0, 4000), contexto });
+      cola.push(id);
+      console.log(`→ ${id} · ${texto}`);
+      siguiente();
+      return json(res, 200, { id });
+    }
+    const m = url.pathname.match(/^\/tareas\/([\w-]+)(\/cancelar)?$/);
+    if (m) {
+      const t = tareas.get(m[1]);
+      if (!t) return json(res, 404, { error: 'No existe' });
+      if (m[2] && req.method === 'POST') {
+        // "Olvídalo": se corta de inmediato.
+        t.estado = 'cancelada';
+        t.proceso?.kill('SIGTERM');
+        const i = cola.indexOf(m[1]);
+        if (i >= 0) cola.splice(i, 1);
+        console.log(`■ ${m[1]} cancelada`);
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 200, { estado: t.estado, resultado: t.resultado, error: t.error });
+    }
+    if (req.method === 'GET' && url.pathname === '/memoria') return json(res, 200, memoria());
+    return json(res, 404, { error: 'No existe' });
+  } catch (e) {
+    return json(res, 400, { error: e.message });
+  }
+});
+
+servidor.listen(PUERTO, '0.0.0.0', () => {
+  const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
+  console.log('\n🤖 Troco · cerebro de trabajo listo');
+  console.log(`   En la tablet: ⚙ → Mac → Dirección: ${ips[0] || '(sin Wi‑Fi)'}   Código: ${codigo}\n`);
+});

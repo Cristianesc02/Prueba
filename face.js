@@ -251,7 +251,7 @@ export class Cara {
       gmail: '✉️', calendario: '📅', crear_evento: '📅', clima: '⛅', festivos: '🎉', buscar_info: '🔍', buscar_notas: '🔍', mostrar_notas: '📝',
       guardar_nota: '📝', recordar_dato: '🧠', recordatorio: '⏰', temporizador: '⏱', modo_enfoque: '🍅', musica: '🎵', enviar_telegram: '📨',
       notion: '📓', respaldo_drive: '☁️', tasa_cambio: '💱', agregar_tarea: '✅', completar_tarea: '✅', ver_tareas: '✅', buenos_dias: '☀️',
-      cierre_del_dia: '🌙', informe_tiempo: '📊', empezar_trabajo: '⏱', terminar_trabajo: '⏱',
+      cierre_del_dia: '🌙', informe_tiempo: '📊', empezar_trabajo: '⏱', terminar_trabajo: '⏱', trabajo_mac: '💻',
     };
     this.leyendo = /gmail|calendario|buscar|festivos|clima|notas|tareas|informe|tasa|buenos|cierre/.test(nombre);
     const ic = ICONO[nombre];

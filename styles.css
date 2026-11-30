@@ -262,3 +262,5 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 
 #ambiente { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; }
 #escena { z-index: 1; }
+
+.copiable { white-space: pre-wrap; font: 17px/1.45 ui-monospace, monospace; background: #0a0e10; border: 1px solid var(--borde); border-radius: 12px; padding: 14px; user-select: text; }
