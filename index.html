@@ -30,21 +30,39 @@
 
       <section>
         <h2>Conexión</h2>
+        <label>Cerebro
+          <select id="motor">
+            <option value="gratis">Groq (gratis, sin tarjeta)</option>
+            <option value="gemini">Gemini Live (necesita clave)</option>
+          </select>
+        </label>
+        <div class="solo-gratis">
+        <label>Clave gratis de Groq
+          <input id="claveGroq" type="password" autocomplete="off" placeholder="gsk_…">
+        </label>
+        <p class="ayuda">Entra a <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> con tu cuenta de Google → <b>Create API Key</b> → cópiala. No pide tarjeta. Se guarda solo en esta tablet.</p>
+        <button type="button" id="probarGroq">Probar conexión</button>
+        <p id="resultadoGroq" class="ayuda"></p>
+        <p class="ayuda">Entiende tu voz con Chrome, piensa con Groq y habla con la voz de la tablet.</p>
+        </div>
+        <div class="solo-gemini" hidden>
         <label>Clave de Gemini
           <input id="clave" type="password" autocomplete="off" placeholder="AIza…">
         </label>
-        <p class="ayuda">Sácala gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Se guarda solo en esta tablet.</p>
+        <p class="ayuda">Sácala en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Se guarda solo en esta tablet.</p>
         <label>Modelo
           <select id="modelo"><option value="auto">Automático (recomendado)</option></select>
         </label>
         <button type="button" id="probar">Probar conexión</button>
         <p id="resultadoPrueba" class="ayuda"></p>
+        </div>
       </section>
 
       <section>
         <h2>Personaje</h2>
         <label>Nombre <input id="nombre"></label>
-        <label>Voz <select id="voz"></select></label>
+        <label class="solo-gratis">Voz <select id="vozSistema"></select></label>
+        <label class="solo-gemini" hidden>Voz <select id="voz"></select></label>
         <label>Personalidad <textarea id="personalidad" rows="5"></textarea></label>
         <label class="fila">Color de los ojos <input id="colorOjos" type="color"></label>
         <label class="fila">Se duerme tras (segundos sin hablar) <input id="segundosParaDormir" type="number" min="10" max="600"></label>

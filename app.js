@@ -3,6 +3,7 @@ import { Cara } from './face.js';
 import { memoria } from './memory.js';
 import { crearAcciones, DECLARACIONES } from './tools.js';
 import { SesionLive, listarModelos, elegirModeloVoz, elegirModeloTexto, resumir, traducirError } from './live.js';
+import { SesionGratis, resumirGratis, vocesDelSistema, elegirModeloGroq } from './gratis.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -153,8 +154,9 @@ async function modelos() {
 
 async function despertar() {
   if (sesion || conectando) return;
-  if (!clave()) {
-    toast('Primero pon tu clave de Gemini en ⚙');
+  const gratis = ajustes.motor !== 'gemini';
+  if (gratis ? !localStorage.getItem('troco.clave.groq') : !clave()) {
+    toast(gratis ? 'Primero pon tu clave gratis de Groq en ⚙' : 'Primero pon tu clave de Gemini en ⚙');
     abrirAjustes();
     return;
   }
@@ -163,15 +165,20 @@ async function despertar() {
   cara.setEstado('pensando');
   document.documentElement.requestFullscreen?.().catch(() => {});
   try {
-    const lista = await modelos();
-    const modelo = ajustes.modelo === 'auto' ? elegirModeloVoz(lista) : ajustes.modelo;
-    if (!modelo) throw new Error('Tu clave no tiene acceso a ningún modelo de voz en vivo de Gemini.');
+    let modelo = null;
+    if (!gratis) {
+      const lista = await modelos();
+      modelo = ajustes.modelo === 'auto' ? elegirModeloVoz(lista) : ajustes.modelo;
+      if (!modelo) throw new Error('Tu clave no tiene acceso a ningún modelo de voz en vivo de Gemini.');
+    }
     const acciones = crearAcciones(ajustes.acciones, app);
     transcripcion = [];
-    const s = new SesionLive({
+    const Motor = gratis ? SesionGratis : SesionLive;
+    const s = new Motor({
       clave: clave(),
       modelo,
       voz: ajustes.voz,
+      vozSistema: ajustes.vozSistema,
       instrucciones: instrucciones(),
       herramientas: acciones.declaraciones,
       ejecutar: acciones.ejecutar,
@@ -234,8 +241,11 @@ async function dormir() {
   const texto = transcripcion.map((l) => `${l.quien}: ${l.texto.trim()}`).join('\n');
   if (transcripcion.length >= 2 && texto.length > 80) {
     try {
-      const m = elegirModeloTexto(await modelos());
-      if (m) memoria.agregarResumen(await resumir(clave(), m, texto.slice(-6000)));
+      if (ajustes.motor !== 'gemini') memoria.agregarResumen(await resumirGratis(texto.slice(-6000)));
+      else {
+        const m = elegirModeloTexto(await modelos());
+        if (m) memoria.agregarResumen(await resumir(clave(), m, texto.slice(-6000)));
+      }
     } catch (e) {
       console.warn('No se pudo resumir', e);
     }
@@ -273,6 +283,11 @@ function abrirAjustes() {
   $('#clave').value = clave();
   for (const k of ['nombre', 'personalidad', 'colorOjos', 'segundosParaDormir']) $('#' + k).value = ajustes[k];
   $('#mostrarSubtitulos').checked = ajustes.mostrarSubtitulos;
+  $('#motor').value = ajustes.motor;
+  $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
+  mostrarMotor();
+  const vs = vocesDelSistema();
+  $('#vozSistema').innerHTML = '<option value="">Automática (español)</option>' + vs.map((v) => `<option ${v.name === ajustes.vozSistema ? 'selected' : ''}>${v.name}</option>`).join('');
   $('#voz').innerHTML = VOCES.map((v) => `<option ${v === ajustes.voz ? 'selected' : ''}>${v}</option>`).join('');
   const sel = $('#modelo');
   if (![...sel.options].some((o) => o.value === ajustes.modelo)) sel.add(new Option(ajustes.modelo.replace('models/', ''), ajustes.modelo));
@@ -328,8 +343,20 @@ $('#probar').addEventListener('click', async () => {
   }
 });
 
+$('#probarGroq').addEventListener('click', async () => {
+  const out = $('#resultadoGroq');
+  out.textContent = 'Probando…';
+  try {
+    const m = await elegirModeloGroq($('#claveGroq').value.trim());
+    out.textContent = `✔ Funciona. Usará ${m}.`;
+  } catch (e) {
+    out.textContent = '✖ ' + e.message;
+  }
+});
+
 $('#form').addEventListener('submit', (e) => {
   if (e.submitter?.value !== 'guardar') return;
+  localStorage.setItem('troco.clave.groq', $('#claveGroq').value.trim());
   const nueva = $('#clave').value.trim();
   if (nueva !== clave()) {
     localStorage.setItem(KEY_CLAVE, nueva);
@@ -340,6 +367,8 @@ $('#form').addEventListener('submit', (e) => {
     nombre: $('#nombre').value.trim() || DEFAULTS.nombre,
     personalidad: $('#personalidad').value.trim() || DEFAULTS.personalidad,
     voz: $('#voz').value,
+    motor: $('#motor').value,
+    vozSistema: $('#vozSistema').value,
     modelo: $('#modelo').value,
     colorOjos: $('#colorOjos').value,
     segundosParaDormir: Math.max(10, +$('#segundosParaDormir').value || DEFAULTS.segundosParaDormir),
@@ -374,8 +403,16 @@ $('#borrarMemoria').addEventListener('click', () => {
   }
 });
 
-// Primera vez: abre los ajustes para poner la clave.
-if (!clave()) setTimeout(() => toast('Hola 👋 Toca ⚙ arriba a la derecha y pon tu clave de Gemini', 8000), 600);
+function mostrarMotor() {
+  const g = $('#motor').value === 'gemini';
+  document.querySelectorAll('.solo-gemini').forEach((e) => (e.hidden = !g));
+  document.querySelectorAll('.solo-gratis').forEach((e) => (e.hidden = g));
+}
+$('#motor').addEventListener('change', mostrarMotor);
+speechSynthesis?.addEventListener?.('voiceschanged', () => {});
+
+// Primera vez: una pista.
+if (!localStorage.getItem('troco.clave.groq') && !clave()) setTimeout(() => toast('Hola 👋 Toca ⚙ arriba a la derecha y pon tu clave gratis de Groq', 8000), 600);
 
 // Instalable y abre sin internet (la conversación sí necesita internet).
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

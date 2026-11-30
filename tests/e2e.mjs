@@ -114,9 +114,11 @@ await page.waitForTimeout(800);
 check('arranca dormido', (await page.getAttribute('#cara', 'data-estado')) === 'durmiendo');
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/1-dormido.png` });
 
-// Sin clave: tocar la cara abre los ajustes.
-await page.click('#escena');
-check('sin clave abre ajustes', await page.isVisible('#ajustes'));
+// ===== Modo Gemini =====
+await page.click('#engranaje');
+check('ajustes abren', await page.isVisible('#ajustes'));
+check('por defecto es gratis (sin campo de clave)', (await page.inputValue('#motor')) === 'gratis' && !(await page.isVisible('#clave')));
+await page.selectOption('#motor', 'gemini');
 await page.fill('#clave', 'AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE123');
 await page.click('#probar');
 await page.waitForSelector('#resultadoPrueba:has-text("Funciona")');
@@ -190,6 +192,73 @@ if (SHOTS) await page.screenshot({ path: `${SHOTS}/6-memoria.png` });
 await page.click('#memoria [data-borrar^="n"]');
 const mem2 = await page.evaluate(() => JSON.parse(localStorage.getItem('troco.memoria.v1')));
 check('borrar desde el panel', mem2.notas.length === 0);
+
+
+// ===== Modo gratis (sin clave) =====
+await page.keyboard.press('Escape');
+const p2 = await ctx.newPage();
+p2.on('pageerror', (e) => errores.push('gratis: ' + e.message));
+await p2.addInitScript(() => {
+  localStorage.clear();
+  window.__dichos = [];
+  // Reconocimiento de voz simulado: "oye" una frase distinta cada vez.
+  const frases = ['Troco, anota que el lunes llevo el carro al taller', '¿qué notas tengo?'];
+  let n = 0;
+  window.SpeechRecognition = window.webkitSpeechRecognition = class {
+    start() {
+      setTimeout(() => this.onstart?.(), 10);
+      const f = frases[n++];
+      if (!f) return; // se queda escuchando en silencio
+      setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: f }], { isFinal: true })] }), 300);
+      setTimeout(() => this.onend?.(), 400);
+    }
+    abort() {}
+    stop() {}
+  };
+  // Voz simulada.
+  window.speechSynthesis.speak = (u) => {
+    window.__dichos.push(u.text);
+    setTimeout(() => u.onend?.(), 200);
+  };
+});
+let llamadas = 0;
+await p2.route('https://api.groq.com/openai/v1/models', (r) => r.fulfill({ json: { data: [{ id: 'whisper-large-v3' }, { id: 'llama-3.3-70b-versatile' }] } }));
+await p2.route('https://api.groq.com/openai/v1/chat/completions', async (r) => {
+  const body = JSON.parse(r.request().postData());
+  llamadas++;
+  if (llamadas === 1) check('gratis: usa el modelo elegido y la clave', body.model === 'llama-3.3-70b-versatile' && r.request().headers().authorization === 'Bearer gsk_prueba');
+  const ultimo = body.messages[body.messages.length - 1];
+  if (llamadas === 1) {
+    check('gratis: manda acciones en formato OpenAI', body.tools?.[0]?.function?.parameters?.type === 'object');
+    check('gratis: lleva personalidad', body.messages[0].content.includes('colombiano'));
+    return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'guardar_nota', arguments: '{"texto":"Lunes: llevar el carro al taller"}' } }] } }] } });
+  }
+  if (ultimo.role === 'tool') return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Listo parce. Anotado lo del carro.' } }] } });
+  if (body.messages[0].content.startsWith('Resume')) return r.fulfill({ json: { choices: [{ message: { content: 'Cristian anotó llevar el carro al taller.' } }] } });
+  return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Tienes una: llevar el carro al taller el lunes.' } }] } });
+});
+await p2.goto(URL_APP);
+await p2.waitForTimeout(500);
+await p2.click('#escena', { position: { x: 640, y: 400 } });
+check('gratis: sin clave pide la de Groq', await p2.isVisible('#claveGroq'));
+await p2.fill('#claveGroq', 'gsk_prueba');
+await p2.click('#probarGroq');
+await p2.waitForSelector('#resultadoGroq:has-text("Funciona")');
+check('gratis: probar conexión elige llama', (await p2.textContent('#resultadoGroq')).includes('llama-3.3-70b-versatile'));
+await p2.click('#guardar');
+await p2.click('#escena', { position: { x: 640, y: 400 } });
+await p2.waitForFunction(() => window.__dichos.length >= 3, null, { timeout: 10000 });
+const dichos = await p2.evaluate(() => window.__dichos);
+check('gratis: habla la respuesta por frases', dichos[0] === 'Listo parce.' && dichos[1] === 'Anotado lo del carro.', JSON.stringify(dichos));
+check('gratis: sigue la conversación sin tocar', dichos.some((d) => d.includes('taller el lunes')), JSON.stringify(dichos));
+const memG = await p2.evaluate(() => JSON.parse(localStorage.getItem('troco.memoria.v1')));
+check('gratis: guardó la nota', memG.notas[0]?.texto === 'Lunes: llevar el carro al taller');
+await p2.waitForFunction(() => document.querySelector('#cara').dataset.estado === 'escuchando');
+await p2.click('#escena', { position: { x: 640, y: 400 } });
+await p2.waitForTimeout(500);
+check('gratis: se duerme al tocar', (await p2.getAttribute('#cara', 'data-estado')) === 'durmiendo');
+const memG2 = await p2.evaluate(() => JSON.parse(localStorage.getItem('troco.memoria.v1')));
+check('gratis: resumen guardado', memG2.resumenes.length === 1, JSON.stringify(memG2.resumenes));
 
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
 

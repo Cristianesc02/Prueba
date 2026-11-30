@@ -2,6 +2,9 @@
 // sin tocar código. Lo que cambies allá se guarda en la tablet y tiene prioridad sobre esto.
 export const DEFAULTS = {
   nombre: 'Troco',
+  // 'gratis' = voz de Chrome + Groq (clave gratis, sin tarjeta). 'gemini' = Gemini Live (clave de Google).
+  motor: 'gratis',
+  vozSistema: '', // voz de la tablet para el modo gratis ('' = la mejor en español)
   voz: 'Puck', // voces de Gemini: Puck, Charon, Kore, Fenrir, Aoede, Leda, Orus, Zephyr
   personalidad:
     'Eres Troco, el asistente personal de Cristian. Hablas español colombiano, cercano y con ' +
