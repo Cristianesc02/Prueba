@@ -6,7 +6,7 @@ Asistente personal con cara animada para la tablet. Le hablas, te responde con v
 
 ## Instalarlo (una sola vez)
 
-1. **Publicarlo** (en el computador, 1 minuto): en GitHub, entra a este repositorio → **Settings** → **Pages** → en *Branch* elige `claude/zealous-gates-egnvfw` y carpeta `/ (root)` → **Save**. A los 1–2 minutos queda en `https://cristianesc02.github.io/prueba/`.
+1. **Publicarlo** (en el computador, 1 minuto): en GitHub, entra a este repositorio → **Settings** → **Pages** (ya está activado desde la rama `gh-pages`). La app vive en `https://cristianesc02.github.io/Prueba/`.
 2. **Abrirlo en la tablet**: en Chrome entra a esa dirección → menú ⋮ → **Agregar a pantalla principal** → **Instalar**. Desde ahí abre a pantalla completa con su ícono.
 3. **Ponerle la clave**: toca ⚙ (arriba a la derecha), pega tu clave de Gemini (gratis en [aistudio.google.com/apikey](https://aistudio.google.com/apikey)), toca **Probar conexión** y **Guardar**.
 
