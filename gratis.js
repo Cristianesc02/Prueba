@@ -189,6 +189,7 @@ export class SesionGratis {
     if (!this.activa) return;
     this.pensando = true;
     this.on.estado('pensando');
+    this.on.trabajando?.('');
     this.historial.push({ role: 'user', content: texto });
     this.historial = this.historial.slice(-24);
     while (this.historial.length && this.historial[0].role !== 'user') this.historial.shift();
@@ -205,6 +206,7 @@ export class SesionGratis {
               args = JSON.parse(tc.function.arguments || '{}');
             } catch {}
             let r;
+            this.on.trabajando?.(tc.function.name);
             try {
               r = await this.ejecutar(tc.function.name, args);
             } catch (e) {
@@ -219,9 +221,11 @@ export class SesionGratis {
         break;
       }
       this.pensando = false;
+      this.on.trabajando?.(null);
       if (respuesta) await this.#decir(respuesta);
     } catch (e) {
       this.pensando = false;
+      this.on.trabajando?.(null);
       this.on.aviso?.(e.message);
       this.historial.pop();
     }

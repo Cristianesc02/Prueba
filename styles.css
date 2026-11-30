@@ -212,3 +212,12 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 .barra { display: grid; grid-template-columns: 140px 1fr 70px; gap: 10px; align-items: center; font-size: 17px; margin: 8px 0; }
 .barra i { display: block; height: 14px; border-radius: 7px; background: var(--ojo); box-shadow: 0 0 8px var(--ojo); transform-origin: left; animation: crece .8s ease-out both; }
 @keyframes crece { from { transform: scaleX(0); } }
+
+/* Pensando / haciendo algo: puntitos sobre la cabeza + letrero */
+#cara .cargando { opacity: 0; transition: opacity .3s; }
+#cara[data-estado="pensando"] .cargando { opacity: 1; }
+#cara .cargando circle { fill: var(--ojo); filter: drop-shadow(0 0 6px var(--ojo)); transform-box: fill-box; transform-origin: center; animation: rebota-punto 1s ease-in-out infinite; animation-delay: var(--d); }
+@keyframes rebota-punto { 0%, 100% { transform: translateY(0); opacity: .4; } 40% { transform: translateY(-12px); opacity: 1; } }
+#pista.trabajando { animation: none; opacity: .95; color: var(--ojo); font-size: 18px; bottom: 11vh; }
+#pista.trabajando::before { content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 10px; vertical-align: -2px; border: 2px solid var(--ojo); border-right-color: transparent; border-radius: 50%; animation: gira .8s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }

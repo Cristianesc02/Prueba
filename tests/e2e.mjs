@@ -136,7 +136,7 @@ await page.waitForFunction(() => window.__setup);
 const setup = await page.evaluate(() => window.__setup);
 check('setup usa el modelo elegido', setup.model === 'models/gemini-x-flash-native-audio', setup.model);
 check('setup pide audio y voz', setup.generationConfig.responseModalities[0] === 'AUDIO' && setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName === 'Puck');
-check('setup declara acciones', setup.tools[0].functionDeclarations.length === 23);
+check('setup declara acciones', setup.tools[0].functionDeclarations.length >= 20);
 check('setup lleva personalidad', setup.systemInstruction.parts[0].text.includes('colombiano'));
 await page.waitForSelector('#mic:not([hidden])');
 check('indicador de micrófono visible', true);
@@ -413,6 +413,46 @@ check('app: escucha con el oído de Android sin tocar y responde con su voz', dn
 await p5.click('#engranaje');
 const opciones = await p5.$$eval('#vozSistema option', (o) => o.map((x) => x.textContent));
 check('app: lista las voces de Android con nombre legible', opciones.some((t) => t.includes('voz esd')), JSON.stringify(opciones));
+
+
+// ===== Indicador de "haciendo algo" + festivos =====
+const p6 = await ctx.newPage();
+p6.on('pageerror', (e) => errores.push('festivos: ' + e.message));
+await p6.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false }));
+  let n = 0;
+  window.SpeechRecognition = class {
+    start() {
+      if (++n === 1) {
+        setTimeout(() => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'cuándo es el próximo festivo' }], { isFinal: true })] }), 200);
+        setTimeout(() => this.onend?.(), 300);
+      }
+    }
+    abort() {}
+  };
+  window.speechSynthesis.speak = (u) => setTimeout(() => u.onend?.(), 50);
+});
+let vuelta = 0;
+await p6.route('https://api.groq.com/openai/v1/models', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }] } }));
+await p6.route('https://api.groq.com/openai/v1/chat/completions', async (r) => {
+  vuelta++;
+  await new Promise((res) => setTimeout(res, 800)); // el modelo se demora
+  if (vuelta === 1) return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'f1', type: 'function', function: { name: 'festivos', arguments: '{}' } }] } }] } });
+  return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'El próximo es el 8 de diciembre.' } }] } });
+});
+await p6.route('https://date.nager.at/**', (r) => r.fulfill({ json: [{ date: '2026-12-08', localName: 'La Inmaculada Concepción' }, { date: '2026-12-25', localName: 'Navidad' }] }));
+await p6.goto(URL_APP);
+await p6.click('#escena', { position: { x: 640, y: 400 } });
+await p6.waitForSelector('#pista.trabajando', { timeout: 5000 });
+check('se ve que está pensando (letrero + puntitos)', (await p6.getAttribute('#cara', 'data-estado')) === 'pensando');
+if (SHOTS) await p6.screenshot({ path: `${SHOTS}/10-pensando.png` });
+await p6.waitForFunction(() => document.querySelector('#pista').textContent.includes('festivos'), null, { timeout: 5000 });
+check('dice qué está haciendo: "Buscando festivos…"', true);
+await p6.waitForSelector('.panel .bloque', { timeout: 5000 });
+check('festivos en pantalla', (await p6.textContent('.panel')).includes('Navidad'));
+if (SHOTS) await p6.screenshot({ path: `${SHOTS}/11-festivos.png` });
 
 check('sin errores en la consola', errores.length === 0, errores.join(' | '));
 

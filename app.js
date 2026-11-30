@@ -81,6 +81,30 @@ function alarmaSistema(t) {
   alarmas.programar(t.id, t.fin, titulo, t.repetir ? agenda.describir(t.repetir) : 'Troco te avisa', t.repetir || null);
 }
 
+const mayus = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// Letrero de "estoy haciendo algo" (con la cara de pensar y los puntitos).
+const HACIENDO = {
+  '': 'Pensando…', recordatorio: 'Programando el recordatorio…', temporizador: 'Poniendo el timer…', modo_enfoque: 'Preparando el pomodoro…',
+  guardar_nota: 'Guardando la nota…', recordar_dato: 'Guardando en mi memoria…', buscar_notas: 'Buscando en tus notas…', mostrar_notas: 'Buscando tus notas…',
+  agregar_tarea: 'Agregando la tarea…', completar_tarea: 'Marcando la tarea…', ver_tareas: 'Revisando tus tareas…', clima: 'Mirando el clima…',
+  festivos: 'Buscando festivos…', tasa_cambio: 'Consultando la tasa del día…', buenos_dias: 'Preparando tu día…', cierre_del_dia: 'Haciendo el resumen del día…',
+  informe_tiempo: 'Sumando tu tiempo…', enviar_telegram: 'Enviando a Telegram…', notion: 'Guardando en Notion…',
+  gmail: 'Revisando tu correo…', calendario: 'Revisando tu calendario…', crear_evento: 'Agendando…', respaldo_drive: 'Guardando copia en Drive…',
+};
+function trabajando(nombre) {
+  const el = $('#pista');
+  if (nombre === null) {
+    el.classList.remove('trabajando');
+    pintarPista();
+    if (sesion) el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.classList.add('trabajando');
+  el.textContent = HACIENDO[nombre] || 'Trabajando en eso…';
+}
+
 // Lo que dice Troco también mueve la cara (risa, celebración, duda).
 function reaccionarATexto(t) {
   if (/\b(ja){2,}|\bje(je)+|jaj/i.test(t)) cara.reaccionar('risa');
@@ -273,7 +297,7 @@ const app = {
     w.panelHTML(
       'Buenos días ☀️',
       [
-        `<div class="bloque" style="--i:0"><div class="grande-num">${hoy.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })}</div><p style="text-transform:capitalize">${hoy.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })}</p>${clima?.ok ? `<p>${Math.round(clima.temperatura)}° en ${w.esc(clima.ciudad)} · ${w.esc(clima.descripcion)} · lluvia ${clima.lluvia ?? 0}%</p>` : ''}</div>`,
+        `<div class="bloque" style="--i:0"><div class="grande-num">${hoy.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })}</div><p>${mayus(hoy.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>${clima?.ok ? `<p>${Math.round(clima.temperatura)}° en ${w.esc(clima.ciudad)} · ${w.esc(clima.descripcion)} · lluvia ${clima.lluvia ?? 0}%</p>` : ''}</div>`,
         `<div class="bloque" style="--i:1"><h3>Recordatorios de hoy</h3>${deHoy.length ? '<ul>' + deHoy.map((t) => `<li>${agenda.cuando(t.fin).replace('hoy ', '')} · ${w.esc(t.etiqueta || 'Temporizador')}</li>`).join('') + '</ul>' : '<p class="ayuda">Nada programado.</p>'}</div>`,
         `<div class="bloque" style="--i:2"><h3>Tareas (${pend.length})</h3>${pend.length ? '<ul>' + pend.slice(0, 6).map((t) => `<li>${t.prioridad === 'alta' ? '🔥 ' : ''}${w.esc(t.texto)}</li>`).join('') + '</ul>' : '<p class="ayuda">Sin pendientes.</p>'}</div>`,
       ].join(''),
@@ -315,6 +339,20 @@ const app = {
       guardarTimers();
     }
     return r;
+  },
+  async festivos({ pais = 'CO', cantidad = 3 } = {}) {
+    const P = String(pais || 'CO').toUpperCase().slice(0, 2);
+    const lista = await fetch(`https://date.nager.at/api/v3/NextPublicHolidays/${P}`).then((r) => r.json());
+    const prox = lista.slice(0, Math.max(1, Math.min(10, cantidad))).map((f) => {
+      const d = new Date(f.date + 'T12:00:00');
+      const dias = Math.round((d - new Date().setHours(12, 0, 0, 0)) / 86400000);
+      return { nombre: f.localName, fecha: d.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }), faltan_dias: dias, puente: [1, 5].includes(d.getDay()) };
+    });
+    w.panelHTML(
+      'Próximos festivos 🎉',
+      prox.map((f, i) => `<div class="bloque" style="--i:${i}"><h3>${f.faltan_dias === 0 ? 'Hoy' : f.faltan_dias === 1 ? 'Mañana' : `En ${f.faltan_dias} días`}${f.puente ? ' · puente 🏖️' : ''}</h3><p><b>${w.esc(mayus(f.fecha))}</b> — ${w.esc(f.nombre)}</p></div>`).join(''),
+    );
+    return { ok: true, festivos: prox };
   },
   async tasaCambio({ cantidad = 1, de, a }) {
     const D = String(de || '').toUpperCase().slice(0, 3);
@@ -502,6 +540,8 @@ async function despertar(textoInicial = '', porVoz = false) {
   $('#pista').hidden = true;
   cara.despertar();
   cara.setEstado('pensando');
+  trabajando('');
+  $('#pista').textContent = 'Despertando…';
   document.documentElement.requestFullscreen?.().catch(() => {});
   try {
     let modelo = null;
@@ -535,6 +575,7 @@ async function despertar(textoInicial = '', porVoz = false) {
           anotar(ajustes.nombre, t);
         },
         aviso: (m) => toast(m),
+        trabajando,
         cerrada: (msg) => {
           if (msg) toast(msg, 6000);
           dormir();
@@ -545,6 +586,7 @@ async function despertar(textoInicial = '', porVoz = false) {
     cara.nivelMic = () => s.nivelMic();
     sesion = s;
     await s.iniciar();
+    trabajando(null);
     $('#mic').hidden = false;
     pintarPista();
     pedirPantallaEncendida();

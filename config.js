@@ -44,6 +44,7 @@ export const DEFAULTS = {
     cierre_del_dia: 'on',
     pausas_activas: 'on',
     tasa_cambio: 'on',
+    festivos: 'on',
   },
 };
 

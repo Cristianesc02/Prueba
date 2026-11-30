@@ -203,6 +203,7 @@ export class SesionLive {
       const functionResponses = [];
       for (const fc of m.toolCall.functionCalls || []) {
         let response;
+        this.on.trabajando?.(fc.name);
         try {
           response = await this.ejecutar(fc.name, fc.args || {});
         } catch (e) {
@@ -211,6 +212,7 @@ export class SesionLive {
         functionResponses.push({ id: fc.id, name: fc.name, response });
       }
       this.#enviar({ toolResponse: { functionResponses } });
+      this.on.trabajando?.(null);
     }
     if (m.goAway) this.on.aviso?.('Gemini va a cerrar la sesión pronto; si se duerme, tócalo de nuevo.');
   }

@@ -251,6 +251,9 @@ export class Cara {
       return { cx, bola: el('rect', { class: 'bola' }, g), tapaArriba, tapaAbajo };
     });
     this.boca = el('path', { class: 'boca' }, brillo);
+    // Puntitos que rebotan sobre la cabeza mientras piensa o hace algo.
+    const cargando = el('g', { class: 'cargando' });
+    [170, 200, 230].forEach((x, i) => el('circle', { cx: x, cy: 30, r: 7, style: `--d:${i * 0.15}s` }, cargando));
     this.zzz = el('text', { class: 'zzz', x: 300, y: 70 });
     this.zzz.textContent = 'z z z';
   }

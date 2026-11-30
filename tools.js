@@ -103,6 +103,10 @@ export const DECLARACIONES = {
     description: 'Activa (o desactiva con minutos=0) recordatorios de pausa activa: agua, estirarse, descansar la vista.',
     parameters: { type: 'OBJECT', properties: { minutos: { type: 'INTEGER', description: 'Cada cuántos minutos (por defecto 50). 0 para apagarlas.' } } },
   },
+  festivos: {
+    description: 'Próximos días festivos (por defecto de Colombia). Úsalo con "cuándo es el próximo festivo", "hay puente".',
+    parameters: { type: 'OBJECT', properties: { pais: S('Código del país, CO por defecto.'), cantidad: { type: 'INTEGER', description: 'Cuántos mostrar (por defecto 3).' } } },
+  },
   tasa_cambio: {
     description: 'Convierte dinero entre monedas con la tasa del día (USD, COP, EUR...).',
     parameters: { type: 'OBJECT', properties: { cantidad: { type: 'NUMBER', description: 'Cantidad (por defecto 1).' }, de: S('Moneda origen, código ISO (USD).'), a: S('Moneda destino (COP).') }, required: ['de', 'a'] },
@@ -167,6 +171,7 @@ export function crearAcciones(permisos, app) {
     cierre_del_dia: () => app.cierreDelDia(),
     pausas_activas: ({ minutos = 50 }) => app.pausasActivas(minutos),
     tasa_cambio: (args) => app.tasaCambio(args),
+    festivos: (args) => app.festivos(args),
     mostrar_notas: ({ tipo = 'notas', consulta = '' }) => app.mostrarNotas(tipo, consulta),
     mostrar_hora: () => app.mostrarHora(),
     clima: ({ ciudad }) => app.clima(ciudad),
