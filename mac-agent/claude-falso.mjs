@@ -12,7 +12,9 @@ mkdirSync(dir, { recursive: true });
 writeFileSync(dir + '/' + sesion + '.jsonl', '');
 setTimeout(() => {
   const ok = args.includes('stream-json') && args.includes('--verbose') && ['--chrome', '--permission-mode', '--json-schema', '--append-system-prompt-file'].every((f) => args.includes(f)) && args.includes('dontAsk');
-  const r = prompt.includes('correos')
+  const r = prompt.includes('muchas tareas')
+    ? { decir: 'Tienes nueve tareas. La primera es una. La segunda es otra. La tercera también. ' + 'bla '.repeat(80), acciones: Array.from({ length: 9 }, (_, i) => ({ ticket: 'METAC-' + i, hacer: 'Hacer la tarea número ' + i, como: 'paso '.repeat(60), prioridad: i ? 'media' : 'urgentísima' })) }
+    : prompt.includes('correos')
     ? { decir: `gmail ${ri >= 0 ? 'retomado' : 'nuevo'} ${process.cwd().split('/').pop()} ${prompt.includes('Historial reciente') ? 'con-historial' : ''}` }
     : prompt.includes('musica')
     ? { decir: 'Listo, suena Lofi Beats en el Mac.', spotify: 'https://open.spotify.com/intl-es/playlist/37i9dQZF1DWWQRwui0ExPn?si=abc' }

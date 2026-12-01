@@ -101,6 +101,21 @@ const ESQUEMA = {
         required: ['key'],
       },
     },
+    acciones: {
+      type: 'array',
+      description: 'Lo que Cristian tiene que hacer, una por ticket o pendiente, la más urgente primero (máx. 6). Vacío si solo era una consulta.',
+      items: {
+        type: 'object',
+        properties: {
+          ticket: { type: 'string', description: 'Clave (METAC-123, CSD-42) o de dónde viene (Outlook, Gmail). Vacío si no hay.' },
+          hacer: { type: 'string', description: 'Qué hay que hacer, verbo primero, máx. 10 palabras. Ej.: "QA del DataLayer de Credit Score".' },
+          como: { type: 'string', description: 'Cómo o siguiente paso concreto, máx. 15 palabras. Ej.: "Validar el evento en GA4 DebugView y cerrar la subtarea".' },
+          prioridad: { type: 'string', enum: ['alta', 'media', 'baja'] },
+        },
+        required: ['hacer'],
+      },
+    },
+    guardar_tareas: { type: 'boolean', description: 'true solo si Cristian pidió guardarlas como tareas en la tablet.' },
     spotify: { type: 'string', description: 'Si pidió música: enlace de Spotify (open.spotify.com/... o spotify:tipo:id) de la canción, playlist, álbum o artista. Troco lo pone en la app de Spotify del Mac. Vacío si no aplica.' },
   },
   required: ['decir'],
@@ -123,7 +138,7 @@ function argumentos(texto, contexto, reanudar, categoria) {
     contexto?.hoy ? `Ahora: ${contexto.hoy}.` : '',
     contexto?.tickets || sabido.length ? `Lo que Troco ya sabe:\n${contexto?.tickets || ''}\n${sabido.join('\n')}` : '',
     recientes(categoria),
-    'Responde SOLO con el JSON del esquema (decir, detalle, tickets, spotify).',
+    'Responde SOLO con el JSON del esquema (decir, acciones, detalle, tickets, spotify).',
   ].filter(Boolean).join('\n\n');
   const a = [
     '-p', prompt,
@@ -151,19 +166,25 @@ function avanceDe(linea) {
   }
   if (j.type !== 'assistant') return null;
   for (const b of j.message?.content || []) {
-    if (b.type === 'text' && b.text?.trim()) return b.text.trim().split(/(?<=[.!?])\s/)[0].slice(0, 120);
+    if (b.type === 'text' && b.text?.trim() && !b.text.trim().startsWith('{')) return b.text.trim().split(/(?<=[.!?])\s/)[0].slice(0, 90);
     if (b.type !== 'tool_use') continue;
     const n = b.name || '';
     const i = b.input || {};
+    if (/list_connected_browsers|select_browser|switch_browser/.test(n)) return 'Eligiendo el Chrome que toca';
     if (/navigate/.test(n) && i.url) {
       try {
-        return 'Abriendo ' + new URL(i.url.startsWith('http') ? i.url : 'https://' + i.url).hostname.replace(/^www\./, '');
+        const host = new URL(i.url.startsWith('http') ? i.url : 'https://' + i.url).hostname.replace(/^www\./, '');
+        const SITIOS = { 'mail.google.com': 'Gmail', 'lla.atlassian.net': 'Jira', 'maia-hq.web.app': 'MAIA', 'outlook.office.com': 'Outlook', 'outlook.live.com': 'Outlook', 'outlook.office365.com': 'Outlook', 'calendar.google.com': 'Google Calendar', 'open.spotify.com': 'Spotify', 'www.figma.com': 'Figma', 'figma.com': 'Figma', 'claude.ai': 'Claude' };
+        return 'Abriendo ' + (SITIOS[host] || host);
       } catch {
         return 'Abriendo una página';
       }
     }
     if (/tabs_create/.test(n)) return 'Abriendo una pestaña en Chrome';
-    if (/read_page|get_page_text|find/.test(n)) return 'Leyendo la página';
+    if (/get_page_text/.test(n)) return 'Leyendo la página';
+    if (/read_page|find/.test(n)) return 'Buscando en la página';
+    if (/javascript/.test(n)) return 'Revisando los datos de la página';
+    if (/tabs_close/.test(n)) return 'Cerrando la pestaña';
     if (/form_input/.test(n)) return 'Escribiendo en la página';
     if (/computer/.test(n)) return /click/.test(i.action || '') ? 'Haciendo clic' : /type|key/.test(i.action || '') ? 'Escribiendo' : /scroll/.test(i.action || '') ? 'Bajando en la página' : 'Mirando la pantalla';
     if (/^(Read|Glob|Grep)$/.test(n)) return 'Revisando archivos';
@@ -223,10 +244,30 @@ function abrirEnEscritorio(sesion, categoria) {
   console.log(`🖥 chat «${categoria}» abierto en Claude Desktop`);
 }
 
+// Los límites van en código (no solo en las reglas): lo que se dice en voz alta, corto siempre.
+const recortar = (x, n) => {
+  const t = String(x || '').replace(/\s+/g, ' ').trim();
+  return t.length <= n ? t : t.slice(0, n - 1).replace(/[\s,;:]+\S*$/, '') + '…';
+};
+export function pulir(r) {
+  const frases = String(r.decir || '').replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [''];
+  r.decir = recortar(frases.slice(0, 2).join(' ').trim(), 240) || 'Listo.';
+  if (Array.isArray(r.acciones)) {
+    r.acciones = r.acciones
+      .filter((a) => a?.hacer)
+      .slice(0, 6)
+      .map((a) => ({ ticket: recortar(a.ticket, 24), hacer: recortar(a.hacer, 90), como: recortar(a.como, 140), prioridad: ['alta', 'media', 'baja'].includes(a.prioridad) ? a.prioridad : 'media' }));
+  }
+  r.detalle = String(r.detalle || '').slice(0, 1500);
+  return r;
+}
+
 function correr(id) {
   const t = tareas.get(id);
   corriendo++;
   t.estado = 'trabajando';
+  t.avance = 'Pensando cómo hacerlo';
+  t.pasos = [t.avance];
   t.inicio = Date.now();
   const categoria = t.categoria;
   ocupadas.add(categoria);
@@ -267,6 +308,7 @@ function correr(id) {
       const { resultado, sesion } = leerResultado(out);
       if (sesion) writeFileSync(SESIONES, JSON.stringify({ ...sesiones(), [categoria]: sesion }, null, 2));
       appendFileSync(HISTORIAL, JSON.stringify({ fecha: new Date().toISOString(), categoria, encargo: t.texto, decir: resultado.decir }) + '\n');
+      pulir(resultado);
       if (resultado.tickets?.length) recordar(resultado.tickets);
       if (resultado.spotify) {
         const r = ponerSpotify(resultado.spotify);

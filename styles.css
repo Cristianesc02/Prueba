@@ -308,3 +308,53 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 #chatForm { display: flex; flex-direction: row; min-height: 0; flex: 0 0 auto; gap: 8px; padding: 10px; border-top: 1px solid var(--borde); }
 #chatForm input { flex: 1; min-width: 0; }
 #chatLista { min-height: 0; }
+
+/* ---------- Estado en vivo (arriba al centro): qué está haciendo Troco o la Mac ---------- */
+#estado-vivo { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 7; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.ev { display: flex; align-items: center; gap: 12px; min-width: 300px; max-width: min(560px, 80vw); padding: 10px 16px 10px 10px;
+  background: linear-gradient(135deg, #14242bf2, #101a1ff2); border: 1px solid #2c4650; border-radius: 999px;
+  box-shadow: 0 10px 30px #0008, 0 0 0 1px #7cf7ff14 inset; backdrop-filter: blur(8px);
+  opacity: 0; transform: translateY(-16px) scale(.96); transition: opacity .35s, transform .35s cubic-bezier(.2,.9,.3,1.3); position: relative; overflow: hidden; }
+.ev.entra { opacity: 1; transform: none; }
+.ev.sale { opacity: 0; transform: translateY(-12px) scale(.96); }
+.ev::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, #7cf7ff12 50%, transparent 70%); background-size: 250% 100%; animation: ev-brillo 2.4s linear infinite; }
+@keyframes ev-brillo { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+.ev-anillo { position: relative; flex: 0 0 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #0b1316; }
+.ev-anillo::before { content: ''; position: absolute; inset: -2px; border-radius: 50%; padding: 2px;
+  background: conic-gradient(var(--ojo) 0 25%, transparent 25% 100%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: ev-gira 1.1s linear infinite; }
+@keyframes ev-gira { to { transform: rotate(1turn); } }
+.ev-icono { font-size: 20px; line-height: 1; }
+.ev-texto { flex: 1; min-width: 0; }
+.ev-quien { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--ojo); opacity: .85; font-weight: 700; }
+.ev-paso { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-paso.cambia { animation: ev-paso .4s ease-out; }
+@keyframes ev-paso { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.ev-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ev-tiempo { font: 600 13px ui-monospace, monospace; opacity: .6; }
+.ev-puntos { display: flex; gap: 3px; }
+.ev-puntos i { width: 6px; height: 6px; border-radius: 50%; background: var(--ojo); opacity: .35; }
+.ev-puntos i:last-child { opacity: 1; animation: pista 1s ease-in-out infinite; }
+.ev.ok { border-color: #3fd28a; } .ev.ok .ev-anillo::before { background: #3fd28a; animation: none; }
+.ev.mal { border-color: #ff7a7a; } .ev.mal .ev-anillo::before { background: #ff7a7a; animation: none; }
+.ev.ok .ev-icono, .ev.mal .ev-icono { font-weight: 800; }
+.ev.ok::after, .ev.mal::after { display: none; }
+
+/* ---------- Acciones del Mac ---------- */
+.tarjeta-acciones { display: grid; gap: 12px; }
+.ac-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ac-fila { display: flex; gap: 12px; padding: 10px 12px; border-radius: 12px; background: #0e171b; border: 1px solid var(--borde);
+  animation: ac-entra .35s both; animation-delay: calc(var(--i) * 70ms); }
+@keyframes ac-entra { from { opacity: 0; transform: translateX(14px); } }
+.ac-punto { flex: 0 0 10px; height: 10px; margin-top: 7px; border-radius: 50%; background: #f5c451; }
+.ac-alta .ac-punto { background: #ff6b6b; box-shadow: 0 0 10px #ff6b6b88; }
+.ac-baja .ac-punto { background: #6c8a94; }
+.ac-cuerpo { min-width: 0; }
+.ac-linea { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.ac-ticket { font: 700 13px ui-monospace, monospace; color: var(--ojo); background: #7cf7ff14; padding: 2px 8px; border-radius: 6px; }
+.ac-hacer { font-size: 17px; font-weight: 600; }
+.ac-como { font-size: 15px; opacity: .75; margin-top: 2px; }
+#chatLista .mac .ac-lista { margin-top: 8px; }
+#chatLista .mac .ac-fila { padding: 6px 10px; }
+#chatLista .mac .ac-hacer { font-size: 15px; }
+#chatLista .mac .ac-como { font-size: 13px; }

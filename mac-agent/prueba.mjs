@@ -16,7 +16,7 @@ check('código incorrecto → 401', (await pedir('GET', '/salud', null, '000000'
 check('salud con código', (await pedir('GET', '/salud')).j.ok === true);
 const a = await esperar((await pedir('POST', '/tareas', { texto: 'redacta un texto para Jira: no necesitamos criterios' })).j.id);
 check('llama a Claude Code con Chrome, dontAsk, reglas y esquema', a.resultado?.decir === 'Listo.', JSON.stringify(a));
-check('cuenta lo que va haciendo ("Abriendo mail.google.com")', (a.pasos || []).includes('Abriendo mail.google.com'), JSON.stringify(a.pasos));
+check('cuenta lo que va haciendo ("Abriendo Gmail")', (a.pasos || []).includes('Abriendo Gmail'), JSON.stringify(a.pasos));
 check('texto para Jira en inglés en detalle', a.resultado?.detalle.startsWith('No new Analytics'));
 const b = await esperar((await pedir('POST', '/tareas', { texto: 'revisa el METAC-48392' })).j.id);
 check('responde en una frase', /48392.*MAIA.*John/.test(b.resultado?.decir), JSON.stringify(b));
@@ -30,6 +30,11 @@ check('Gmail: el primer encargo abre el chat «Gmail»', /^gmail nuevo Gmail/.te
 check('Gmail: el segundo retoma el mismo chat y trae el historial', /^gmail retomado Gmail con-historial/.test(g2.resultado?.decir), JSON.stringify(g2));
 const h = readFileSync(join(HOME, '.troco/historial.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 check('guarda el historial por categoría', h.filter((e) => e.categoria === 'Gmail').length === 2 && h.some((e) => e.categoria === 'Spotify'), JSON.stringify(h.map((e) => e.categoria)));
+const mt = await esperar((await pedir('POST', '/tareas', { texto: 'cuantas muchas tareas tengo en MAIA' })).j.id);
+const d = mt.resultado || {};
+check('voz corta: máximo 2 frases y 240 letras', d.decir.length <= 240 && (d.decir.match(/[.!?…]/g) || []).length <= 3, d.decir);
+check('acciones: máximo 6, con "cómo" corto y prioridad válida', d.acciones?.length === 6 && d.acciones.every((a) => a.como.length <= 140) && d.acciones[0].prioridad === 'media', JSON.stringify(d.acciones?.[0]));
+check('cuenta el primer paso ("Pensando cómo hacerlo")', mt.pasos?.[0] === 'Pensando cómo hacerlo', JSON.stringify(mt.pasos));
 const c = (await pedir('POST', '/tareas', { texto: 'algo lento' })).j.id;
 await new Promise((x) => setTimeout(x, 400));
 await pedir('POST', `/tareas/${c}/cancelar`);

@@ -123,16 +123,27 @@ function encargarAlMac(texto) {
   w.tarjetaVuela('mac', texto.slice(0, 80), 'en el Mac · míralo en 💬');
   cara.haciendo('trabajo_mac');
   const idChat = chat.agregar('mac', texto, { tipo: 'encargo', estado: 'trabajando', pasos: [] });
+  const vivo = w.estadoVivo('mac-' + idChat, '💻 La Mac', 'Recibiendo el encargo');
   return mac
     .encargar(texto, { tickets: trabajo.resumen(), hoy: new Date().toLocaleString('es-CO') }, {
       alAvance: (f) => hablarAhora(f),
-      alPaso: (a, pasos) => chat.actualizar(idChat, { pasos }),
+      alPaso: (a, pasos) => {
+        vivo.paso(a);
+        chat.actualizar(idChat, { pasos });
+      },
       alTerminar: (r) => {
         cara.haciendo(null);
-        chat.actualizar(idChat, { estado: r.error ? 'error' : 'listo', respuesta: r.decir || '', detalle: r.detalle || '' });
+        vivo.fin(!r.error, r.error ? 'No se pudo' : r.acciones?.length ? `Listo · ${r.acciones.length} pendientes` : 'Listo');
+        chat.actualizar(idChat, { estado: r.error ? 'error' : 'listo', respuesta: r.decir || '', detalle: r.detalle || '', acciones: r.acciones || [] });
+        if (r.acciones?.length) {
+          // Lo que hay que hacer, por ticket: en pantalla (no se lee todo en voz alta).
+          w.panelHTML('', w.htmlAcciones(r.acciones, r.guardar_tareas ? 'Guardadas en tus tareas' : 'Qué hay que hacer'));
+          if (r.guardar_tareas) for (const a of r.acciones) app.agregarTarea(`${a.ticket ? a.ticket + ' · ' : ''}${a.hacer}${a.como ? ' → ' + a.como : ''}`, a.prioridad || 'media');
+          if (telegram.configurado()) telegram.enviar(r.acciones.map((a) => `${a.prioridad === 'alta' ? '🔴' : '•'} ${a.ticket ? a.ticket + ' · ' : ''}${a.hacer}${a.como ? '\n   → ' + a.como : ''}`).join('\n')).catch(() => {});
+        }
         ultimoDelMac = { ...r, cuando: Date.now() };
         if (r.tickets?.length) trabajo.fusionar(r.tickets);
-        if (r.detalle) {
+        if (r.detalle && !r.acciones?.length) {
           // Textos para Jira y tablas: en pantalla con botón de copiar, y al Telegram para pegarlos desde el PC.
           // Tarjeta para copiar: se nota si es texto en inglés para Jira.
           const ingles = /^[\x00-\x7F’“”–—]+$/.test(r.detalle) && /\b(the|this|please|is|are|for|we)\b/i.test(r.detalle);
@@ -161,6 +172,7 @@ function encargarAlMac(texto) {
     })
     .catch((e) => {
       cara.haciendo(null);
+      vivo.fin(false, 'No respondió');
       chat.actualizar(idChat, { estado: 'error', respuesta: e.message });
       hablarAhora(e.message);
     });
@@ -303,6 +315,7 @@ const HACIENDO = {
 function trabajando(nombre) {
   const el = $('#pista');
   if (nombre === null) {
+    w.estadoFin('troco');
     cara.haciendo(null);
     el.classList.remove('trabajando');
     pintarPista();
@@ -312,6 +325,7 @@ function trabajando(nombre) {
   el.hidden = false;
   el.classList.add('trabajando');
   el.textContent = HACIENDO[nombre] || 'Trabajando en eso…';
+  if (nombre !== 'encargar_al_mac') w.estadoVivo('troco', '🤖 Troco', el.textContent.replace(/…$/, ''));
   cara.haciendo(nombre || null);
 }
 
@@ -1474,8 +1488,10 @@ function pintarChat() {
     .map((m) =>
       m.tipo === 'encargo'
         ? `<div class="m mac"><div class="estado">💻 ${ESTADO[m.estado] || ''}</div><div>${w.esc(m.texto)}</div>${
-            m.pasos?.length ? `<ol>${m.pasos.map((p) => `<li>${w.esc(p)}</li>`).join('')}</ol>` : ''
-          }${m.respuesta ? `<div class="resp">${w.esc(m.respuesta)}</div>` : ''}${m.detalle ? `<pre>${w.esc(m.detalle)}</pre>` : ''}<small>${hora(m.cuando)}</small></div>`
+            m.pasos?.length ? `<ol>${m.pasos.slice(-4).map((p) => `<li>${w.esc(p)}</li>`).join('')}</ol>` : ''
+          }${m.respuesta ? `<div class="resp">${w.esc(m.respuesta)}</div>` : ''}${
+            m.acciones?.length ? `<ol class="ac-lista">${m.acciones.map((a, i) => `<li class="ac-fila ac-${w.esc(a.prioridad || 'media')}" style="--i:${i}"><span class="ac-punto"></span><div class="ac-cuerpo"><div class="ac-linea">${a.ticket ? `<span class="ac-ticket">${w.esc(a.ticket)}</span>` : ''}<span class="ac-hacer">${w.esc(a.hacer)}</span></div>${a.como ? `<div class="ac-como">→ ${w.esc(a.como)}</div>` : ''}</div></li>`).join('')}</ol>` : ''
+          }${m.detalle ? `<pre>${w.esc(m.detalle)}</pre>` : ''}<small>${hora(m.cuando)}</small></div>`
         : `<div class="m ${m.quien}">${w.esc(m.texto)}<small>${m.quien === 'tu' ? 'Tú' : ajustes.nombre} · ${hora(m.cuando)}</small></div>`,
     )
     .join('');

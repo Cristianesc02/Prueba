@@ -290,3 +290,83 @@ export function pintarTrabajo(actual, parar) {
   el.querySelector('span').textContent = `⏱ ${actual.proyecto} · ${mmss(Date.now() - actual.inicio)}`;
   el.querySelector('button').onclick = parar;
 }
+
+// ---------- Estado en vivo: tarjetita arriba que dice qué está haciendo (Troco pensando, la Mac abriendo Gmail…) ----------
+const vivos = new Map();
+function contenedorVivo() {
+  let c = $('#estado-vivo');
+  if (!c) {
+    c = document.createElement('div');
+    c.id = 'estado-vivo';
+    c.addEventListener('click', (e) => e.stopPropagation());
+    document.body.appendChild(c);
+  }
+  return c;
+}
+export function estadoVivo(id, quien, paso) {
+  let v = vivos.get(id);
+  if (!v) {
+    const el = document.createElement('div');
+    el.className = 'ev';
+    el.innerHTML = `<span class="ev-anillo"><span class="ev-icono"></span></span><div class="ev-texto"><div class="ev-quien"></div><div class="ev-paso"></div></div><div class="ev-lado"><span class="ev-tiempo">0:00</span><span class="ev-puntos"></span></div>`;
+    contenedorVivo().appendChild(el);
+    requestAnimationFrame(() => el.classList.add('entra'));
+    v = { el, inicio: Date.now(), pasos: 0 };
+    v.reloj = setInterval(() => {
+      const s = Math.floor((Date.now() - v.inicio) / 1000);
+      el.querySelector('.ev-tiempo').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }, 1000);
+    vivos.set(id, v);
+  }
+  const [icono, ...nombre] = String(quien).split(' ');
+  v.el.querySelector('.ev-icono').textContent = icono;
+  v.el.querySelector('.ev-quien').textContent = nombre.join(' ');
+  estadoPaso(id, paso);
+  return {
+    paso: (p) => estadoPaso(id, p),
+    fin: (ok = true, texto = '') => estadoFin(id, ok, texto),
+  };
+}
+function estadoPaso(id, paso) {
+  const v = vivos.get(id);
+  if (!v || !paso) return;
+  const p = v.el.querySelector('.ev-paso');
+  if (p.textContent === paso) return;
+  v.pasos++;
+  p.classList.remove('cambia');
+  void p.offsetWidth;
+  p.textContent = paso;
+  p.classList.add('cambia');
+  v.el.querySelector('.ev-puntos').innerHTML = '<i></i>'.repeat(Math.min(v.pasos, 6));
+}
+export function estadoFin(id, ok = true, texto = "") {
+  const v = vivos.get(id);
+  if (!v) return;
+  vivos.delete(id);
+  clearInterval(v.reloj);
+  if (texto) {
+    v.el.classList.add(ok ? 'ok' : 'mal');
+    v.el.querySelector('.ev-icono').textContent = ok ? '✓' : '!';
+    v.el.querySelector('.ev-paso').textContent = texto;
+  }
+  setTimeout(() => {
+    v.el.classList.remove('entra');
+    v.el.classList.add('sale');
+    setTimeout(() => v.el.remove(), 450);
+  }, texto ? 3500 : 0);
+}
+
+// ---------- Acciones del Mac: qué hay que hacer, por ticket, corto ----------
+export function htmlAcciones(acciones, titulo = 'Qué hay que hacer') {
+  const fila = (a, i) => `<li class="ac-fila ac-${esc(a.prioridad || 'media')}" style="--i:${i}">
+      <span class="ac-punto"></span>
+      <div class="ac-cuerpo">
+        <div class="ac-linea">${a.ticket ? `<span class="ac-ticket">${esc(a.ticket)}</span>` : ''}<span class="ac-hacer">${esc(a.hacer)}</span></div>
+        ${a.como ? `<div class="ac-como">→ ${esc(a.como)}</div>` : ''}
+      </div>
+    </li>`;
+  return `<div class="tarjeta-acciones">
+    <div class="tc-cabeza"><span class="tc-icono">✅</span><div><div class="tc-titulo">${esc(titulo)}</div><div class="tc-sub">${acciones.length} ${acciones.length === 1 ? 'pendiente' : 'pendientes'} · la más urgente primero</div></div></div>
+    <ol class="ac-lista">${acciones.map(fila).join('')}</ol>
+  </div>`;
+}
