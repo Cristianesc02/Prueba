@@ -10,6 +10,9 @@ const leer = () => {
   }
 };
 
+// El Mac de Cristian en la Wi-Fi de la casa (lo instaló Claude en el Mac). Si el router le cambia la IP, se busca solo.
+const MAC_DE_CASA = '192.168.40.42:7777';
+
 const pendientes = new Map();
 let n = 0;
 const anterior = window.__trocoNativo;
@@ -65,8 +68,18 @@ export const mac = {
   tareas: new Map(), // id → { texto, inicio }
   alAviso: null, // la app muestra estos avisos ("Encontré tu Mac…")
 
-  // Busca el Mac en la Wi-Fi (Bonjour o barriendo la red) y devuelve "ip:puerto".
-  buscar() {
+  // Busca el Mac en la Wi-Fi y devuelve "ip:puerto": primero donde ya se sabe que está (o la dirección escrita),
+  // luego Bonjour o barriendo la red.
+  async buscar(dirs = []) {
+    for (const d of [...dirs, leer().direccion, MAC_DE_CASA].filter(Boolean)) {
+      try {
+        const r = await pedir('GET', '/hola', null, 4000, d.includes(':') ? d : d + ':7777');
+        if (r.troco) return d.includes(':') ? d : d + ':7777';
+      } catch {}
+    }
+    return mac.buscarEnRed();
+  },
+  buscarEnRed() {
     if (!N?.buscarMac) return Promise.reject(new Error('Buscar el Mac necesita la app de Troco versión 8.'));
     const id = 'b' + ++n;
     const r = new Promise((resolve, reject) => {
@@ -78,13 +91,13 @@ export const mac = {
   },
 
   // Sin escribir nada: encuentra el Mac y, si es la primera vez, pide que toques "Permitir" en el Mac.
-  async autoconectar({ insistir = false } = {}) {
+  async autoconectar({ insistir = false, direccion = '' } = {}) {
     if (mac.buscando) return false;
     const negado = +localStorage.getItem('troco.mac.negado') || 0;
     if (!insistir && Date.now() - negado < 24 * 3600e3) return false;
     mac.buscando = true;
     try {
-      const dir = await mac.buscar();
+      const dir = await mac.buscar(direccion ? [direccion] : []);
       const { codigo } = leer();
       if (codigo) {
         // Ya emparejados: quizá el Mac cambió de dirección (el router se la cambia).

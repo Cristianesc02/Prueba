@@ -1417,6 +1417,13 @@ $('#motor').addEventListener('change', mostrarMotor);
 // ---------- Mac (trabajo) ----------
 $('#macProbar').addEventListener('click', async () => {
   const out = $('#macEstado');
+  // Solo la dirección (sin código): se empareja con "Permitir" en el Mac.
+  if (!$('#macCodigo').value.trim()) {
+    out.textContent = 'Conectando… toca «Permitir» en el aviso del Mac.';
+    const ok = await mac.autoconectar({ insistir: true, direccion: $('#macDireccion').value.trim() });
+    out.textContent = ok ? '✔ Conectado' : 'No respondió el Mac en esa dirección.';
+    return;
+  }
   mac.guardar($('#macDireccion').value, $('#macCodigo').value);
   out.textContent = 'Buscando el Mac…';
   try {
