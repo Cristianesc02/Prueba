@@ -215,6 +215,7 @@ export class SesionGratis {
     rec.onsoundstart = () => (this.sonido = true);
     rec.onsoundend = () => (this.sonido = false);
     rec.onresult = (e) => {
+      if (this.hablando) return; // es su propia voz (eco), no Cristian
       this.ultimaActividad = Date.now();
       clearTimeout(espera); // sigue hablando: no responder todavía
       let parcial = '';
@@ -366,6 +367,14 @@ export class SesionGratis {
   }
 
   #decir(texto) {
+    // Si quedó un micrófono prendido (dos avisos seguidos), se apaga antes de hablar: así no se oye a sí mismo.
+    const abierto = this.rec;
+    if (abierto) {
+      this.rec = null;
+      try {
+        abierto.abort();
+      } catch {}
+    }
     const limpio = texto.replace(/[*_#`>]+/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1').replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').trim();
     const frases = limpio.match(/[^.!?¿¡]+[.!?]*|[¿¡][^?!]+[?!]/g) || [limpio];
     const voz = elegirVoz(this.vozSistema);

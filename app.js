@@ -112,8 +112,10 @@ const sinTildeA = (t) => String(t || '').toLowerCase().normalize('NFD').replace(
 let ultimoTicket = null;
 let ultimoDelMac = null; // { decir, detalle, cuando } para "¿ya quedaron?" / "¿qué te dijo la Mac?"
 let porConfirmar = null; // { texto } esperando un "sí"
+let yaEnChat = { texto: '', hasta: 0 }; // lo que hablarAhora ya puso en el chat (la voz no lo repite)
 function hablarAhora(texto) {
   chat.agregar('troco', texto);
+  yaEnChat = { texto: sinTildeA(texto), hasta: Date.now() + 60000 };
   if (sesion?.decirYa) return sesion.decirYa(texto);
   decirPrueba(texto, { vozSistema: ajustes.vozSistema, tonoVoz: ajustes.tonoVoz, velocidadVoz: ajustes.velocidadVoz });
 }
@@ -1127,7 +1129,8 @@ async function despertar(textoInicial = '', porVoz = false) {
 }
 
 function anotar(quien, t) {
-  chat.anexar(quien === 'Cristian' ? 'tu' : 'troco', t);
+  const repetido = quien !== 'Cristian' && Date.now() < yaEnChat.hasta && t.trim() && yaEnChat.texto.includes(sinTildeA(t.trim()));
+  if (!repetido) chat.anexar(quien === 'Cristian' ? 'tu' : 'troco', t);
   const ultimo = transcripcion[transcripcion.length - 1];
   if (ultimo && ultimo.quien === quien) ultimo.texto += t;
   else transcripcion.push({ quien, texto: t });
