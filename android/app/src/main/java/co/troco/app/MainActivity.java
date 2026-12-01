@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.media.AudioAttributes;
+import android.media.AudioPlaybackConfiguration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -150,6 +152,8 @@ public class MainActivity extends Activity {
             ttsListo = estado == TextToSpeech.SUCCESS;
             if (ttsListo) {
                 tts.setLanguage(new Locale("es", "US"));
+                // La voz de Troco es "asistente", no "música": así se distingue cuándo Spotify de verdad está sonando.
+                tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) { evento("voz", id, "start", null); }
                     @Override public void onDone(String id) { evento("voz", id, "end", null); }
@@ -498,6 +502,39 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** ¿Está sonando música de verdad? (no cuenta la voz de Troco) */
+    private boolean musicaSonando() {
+        try {
+            for (AudioPlaybackConfiguration c : audio.getActivePlaybackConfigurations())
+                if (c.getAudioAttributes().getUsage() == AudioAttributes.USAGE_MEDIA) return true;
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /** Insiste hasta que Spotify suene: repite la búsqueda cuando ya cargó y, si hace falta, le da "play". Luego vuelve a Troco. */
+    private void asegurarQueSuene(String consulta, String tipo, boolean volver) {
+        final long t0 = System.currentTimeMillis();
+        final int[] paso = {0};
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                long dt = System.currentTimeMillis() - t0;
+                if (musicaSonando()) {
+                    if (volver) ui.postDelayed(MainActivity.this::volverATroco, 1500);
+                    return;
+                }
+                if (paso[0] == 0 && dt > 4500) { paso[0] = 1; reproducir(consulta, tipo); }
+                else if (paso[0] == 1 && dt > 8500) { paso[0] = 2; teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PLAY); }
+                else if (paso[0] == 2 && dt > 11000) { paso[0] = 3; reproducir(consulta, tipo); }
+                else if (dt > 15000) {
+                    if (volver) volverATroco();
+                    return;
+                }
+                ui.postDelayed(this, 500);
+            }
+        }, 800);
+    }
+
     private void teclaMultimedia(int codigo) {
         audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, codigo));
         audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, codigo));
@@ -760,7 +797,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() {
-            return 8;
+            return 9;
         }
 
         // Habla con el agente de Troco en el Mac (solo direcciones de la red de la casa).
@@ -807,18 +844,9 @@ public class MainActivity extends Activity {
                 case "reproducir": {
                     // Primero, por la sesión de Spotify (lo más confiable). Si no hay acceso, por la búsqueda de Android.
                     if (reproducirPorSesion(consulta, tipo, volver)) return "spotify";
-                    final boolean frio = !audio.isMusicActive();
                     String r = reproducir(consulta, tipo);
                     if ("ninguna".equals(r)) return r;
-                    // Si Spotify estaba cerrado, la primera orden solo lo abre: se repite cuando ya cargó
-                    // y, si aún no suena, se le da "play".
-                    ui.postDelayed(() -> {
-                        if (frio) reproducir(consulta, tipo);
-                        ui.postDelayed(() -> {
-                            if (!audio.isMusicActive()) teclaMultimedia(KeyEvent.KEYCODE_MEDIA_PLAY);
-                            if (volver) ui.postDelayed(MainActivity.this::volverATroco, 1200);
-                        }, 2500);
-                    }, frio ? 3500 : 300);
+                    asegurarQueSuene(consulta, tipo, volver);
                     return r;
                 }
                 case "buscar":
