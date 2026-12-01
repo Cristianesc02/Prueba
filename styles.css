@@ -304,5 +304,7 @@ button.x { border: 0; background: transparent; font-size: 20px; }
 #chatLista .mac .resp { margin-top: 6px; color: var(--ojo); }
 #chatLista .mac pre { white-space: pre-wrap; background: #0006; padding: 8px; border-radius: 8px; font-size: 14px; }
 #chatLista .vacio { opacity: .6; text-align: center; margin-top: 30px; }
-#chatForm { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--borde); }
-#chatForm input { flex: 1; }
+/* La regla general de form (columna, alto completo) aplastaba la lista: el chat va en fila y del alto del texto. */
+#chatForm { display: flex; flex-direction: row; min-height: 0; flex: 0 0 auto; gap: 8px; padding: 10px; border-top: 1px solid var(--borde); }
+#chatForm input { flex: 1; min-width: 0; }
+#chatLista { min-height: 0; }

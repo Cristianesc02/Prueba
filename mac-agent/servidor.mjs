@@ -2,8 +2,8 @@
 // Recibe encargos de la tablet por la Wi-Fi de la casa y los hace con Claude Code (Claude en Chrome, ventana visible).
 // Sin dependencias: solo Node. Arranca con `node servidor.mjs`.
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync, readdirSync } from 'node:fs';
 import { networkInterfaces, homedir, hostname } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,50 @@ function recordar(lista = []) {
 const tareas = new Map(); // id → { estado, texto, resultado, error, proceso, inicio }
 const cola = [];
 let corriendo = 0;
-let sesionDelDia = { fecha: '', id: null }; // para que recuerde el hilo del día ("ese ya lo pasamos")
+
+// ---------- Un chat por categoría (Gmail, Outlook, Jira…) que se retoma en cada encargo ----------
+// Cada categoría tiene su carpeta (~/.troco/chats/Gmail…): así en Claude Desktop sale con ese nombre.
+const CATEGORIAS = [
+  ['Gmail', /gmail|correo personal/],
+  ['Outlook', /outlook|correo del trabajo|correo de trabajo|teams/],
+  ['MAIA', /maia|mi semana/],
+  ['Jira', /jira|metac|ticket/],
+  ['Calendario', /calendar|calendario|agenda|evento|reunion/],
+  ['Spotify', /spotify|musica|cancion|playlist|album|podcast|ponme|reproduce/],
+  ['Figma', /figma/],
+  ['Correo', /correo|mail|email/],
+  ['Preguntas', /claude|chatgpt|preguntale|pregunta/],
+  ['Web', /busca|investiga|internet|precio|noticia|dolar|trm|clima/],
+];
+const sinTilde = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export function categoriaDe(texto) {
+  const t = sinTilde(texto);
+  for (const [nombre, re] of CATEGORIAS) if (re.test(t)) return nombre;
+  return 'General';
+}
+const SESIONES = join(CARPETA, 'sesiones.json');
+const HISTORIAL = join(CARPETA, 'historial.jsonl');
+const sesiones = () => (existsSync(SESIONES) ? JSON.parse(readFileSync(SESIONES, 'utf8')) : {});
+const carpetaDe = (cat) => {
+  const d = join(CARPETA, 'chats', cat);
+  mkdirSync(d, { recursive: true });
+  return d;
+};
+// Solo retoma si el chat sigue existiendo en este Mac.
+function chatVivo(id) {
+  if (!id) return false;
+  const base = join(homedir(), '.claude', 'projects');
+  try {
+    return readdirSync(base).some((d) => existsSync(join(base, d, id + '.jsonl')));
+  } catch {
+    return false;
+  }
+}
+function historial(n = 400) {
+  if (!existsSync(HISTORIAL)) return [];
+  return readFileSync(HISTORIAL, 'utf8').trim().split('\n').slice(-n).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+}
+const ocupadas = new Set(); // categorías con un encargo corriendo (un chat no se usa dos veces a la vez)
 
 const ESQUEMA = {
   type: 'object',
@@ -58,18 +101,29 @@ const ESQUEMA = {
         required: ['key'],
       },
     },
+    spotify: { type: 'string', description: 'Si pidió música: enlace de Spotify (open.spotify.com/... o spotify:tipo:id) de la canción, playlist, álbum o artista. Troco lo pone en la app de Spotify del Mac. Vacío si no aplica.' },
   },
   required: ['decir'],
 };
 
-function argumentos(texto, contexto, reanudar) {
+function recientes(categoria) {
+  const h = historial();
+  const linea = (e) => `- ${new Date(e.fecha).toLocaleString('es-CO', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · ${e.categoria} · "${e.encargo}" → ${e.decir}`;
+  const misma = h.filter((e) => e.categoria === categoria).slice(-8);
+  const otras = h.filter((e) => e.categoria !== categoria).slice(-8);
+  if (!misma.length && !otras.length) return '';
+  return [`Este chat es el de **${categoria}**. Historial reciente de encargos (para "¿qué hicimos ayer…?"; el completo está en ${HISTORIAL}):`, ...misma.map(linea), ...(otras.length ? ['Otros chats:', ...otras.map(linea)] : [])].join('\n');
+}
+
+function argumentos(texto, contexto, reanudar, categoria) {
   const m = memoria();
   const sabido = Object.values(m.tickets).slice(-60).map((t) => `${t.key}${t.padre ? ' (sub de ' + t.padre + ')' : ''}: ${t.titulo || ''} · ${t.estado || ''}${t.maia ? ' · en MAIA' : ''}${t.asignado ? ' · ' + t.asignado : ''}`);
   const prompt = [
     `Encargo de Cristian (dicho por voz): "${texto}"`,
     contexto?.hoy ? `Ahora: ${contexto.hoy}.` : '',
     contexto?.tickets || sabido.length ? `Lo que Troco ya sabe:\n${contexto?.tickets || ''}\n${sabido.join('\n')}` : '',
-    'Responde SOLO con el JSON del esquema (decir, detalle, tickets).',
+    recientes(categoria),
+    'Responde SOLO con el JSON del esquema (decir, detalle, tickets, spotify).',
   ].filter(Boolean).join('\n\n');
   const a = [
     '-p', prompt,
@@ -141,16 +195,46 @@ function leerResultado(stdout) {
   return { resultado: r, sesion: j.session_id, costo: j.total_cost_usd };
 }
 
+// ---------- Música: suena en la app de Spotify del Mac (tiene la sesión de Cristian) ----------
+export function uriSpotify(x) {
+  const m = String(x || '').trim().match(/^(?:spotify:|https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?)(track|playlist|album|artist|episode|show)[:/]([A-Za-z0-9]{22})(?:[?#].*)?$/);
+  return m ? `spotify:${m[1]}:${m[2]}` : null;
+}
+function ponerSpotify(enlace) {
+  const uri = uriSpotify(enlace);
+  if (!uri) return { ok: false, error: 'enlace raro' };
+  if (process.env.TROCO_SPOTIFY_FALSO) return writeFileSync(process.env.TROCO_SPOTIFY_FALSO, uri), { ok: true, uri };
+  if (process.platform !== 'darwin') return { ok: false, error: 'no es un Mac' };
+  // "play track" carga la lista pero a veces la deja en pausa: luego un "play" y se verifica que suene.
+  const guion = ['tell application "Spotify"', `play track "${uri}"`, 'delay 1.5', 'if player state is not playing then play', 'delay 1', 'return player state as string', 'end tell'];
+  const r = spawnSync('osascript', guion.flatMap((l) => ['-e', l]), { timeout: 20000, encoding: 'utf8' });
+  if (r.status === 0 && !/playing/.test(r.stdout)) return console.log(`✖ Spotify quedó en ${r.stdout.trim()}`), { ok: false, error: 'quedó en pausa' };
+  console.log(r.status === 0 ? `♫ sonando ${uri}` : `✖ Spotify: ${r.stderr}`);
+  return r.status === 0 ? { ok: true, uri } : { ok: false, error: 'la app de Spotify no respondió' };
+}
+
+// Cada encargo queda abierto como chat en la app de escritorio de Claude (para verlo y seguirlo ahí).
+// `claude --desktop` pide una terminal: `script` le da una de mentiras.
+function abrirEnEscritorio(sesion, categoria) {
+  if (!sesion || process.env.TROCO_SIN_ESCRITORIO || process.platform !== 'darwin') return;
+  const p = spawn('/usr/bin/script', ['-q', '/dev/null', CLAUDE, '--desktop', '--resume', sesion], { cwd: carpetaDe(categoria), stdio: ['ignore', 'ignore', 'ignore'] });
+  p.on('error', () => {});
+  setTimeout(() => p.kill(), 30000);
+  console.log(`🖥 chat «${categoria}» abierto en Claude Desktop`);
+}
+
 function correr(id) {
   const t = tareas.get(id);
   corriendo++;
   t.estado = 'trabajando';
   t.inicio = Date.now();
-  const hoy = new Date().toDateString();
-  const reanudar = sesionDelDia.fecha === hoy && corriendo === 1 ? sesionDelDia.id : null;
+  const categoria = t.categoria;
+  ocupadas.add(categoria);
+  const guardada = sesiones()[categoria];
+  const reanudar = chatVivo(guardada) ? guardada : null;
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY; // con clave API, Claude en Chrome no funciona: usa la sesión de /login
-  const p = spawn(CLAUDE, argumentos(t.texto, t.contexto, reanudar), { cwd: AQUI, env });
+  const p = spawn(CLAUDE, argumentos(t.texto, t.contexto, reanudar, categoria), { cwd: carpetaDe(categoria), env });
   t.proceso = p;
   let out = '';
   let err = '';
@@ -177,13 +261,20 @@ function correr(id) {
   p.on('close', (code) => {
     clearTimeout(limite);
     corriendo--;
+    ocupadas.delete(categoria);
     if (t.estado === 'cancelada') return siguiente();
     try {
       const { resultado, sesion } = leerResultado(out);
-      if (sesion && (!sesionDelDia.id || sesionDelDia.fecha !== hoy || reanudar)) sesionDelDia = { fecha: hoy, id: sesion };
+      if (sesion) writeFileSync(SESIONES, JSON.stringify({ ...sesiones(), [categoria]: sesion }, null, 2));
+      appendFileSync(HISTORIAL, JSON.stringify({ fecha: new Date().toISOString(), categoria, encargo: t.texto, decir: resultado.decir }) + '\n');
       if (resultado.tickets?.length) recordar(resultado.tickets);
+      if (resultado.spotify) {
+        const r = ponerSpotify(resultado.spotify);
+        if (!r.ok) resultado.decir = `Encontré la música pero no pude ponerla en la app de Spotify del Mac (${r.error}).`;
+      }
       t.resultado = resultado;
       t.estado = 'listo';
+      abrirEnEscritorio(sesion, categoria);
       console.log(`✔ ${id} · ${resultado.decir}`);
     } catch (e) {
       t.estado = 'error';
@@ -194,13 +285,19 @@ function correr(id) {
   });
   p.on('error', (e) => {
     corriendo--;
+    ocupadas.delete(categoria);
     t.estado = 'error';
     t.error = e.code === 'ENOENT' ? 'No encontré Claude Code en el Mac (comando "claude").' : e.message;
     siguiente();
   });
 }
 function siguiente() {
-  while (corriendo < MAX_A_LA_VEZ && cola.length) correr(cola.shift());
+  // El siguiente en la cola cuyo chat esté libre (dos de Gmail van uno tras otro, en el mismo chat).
+  while (corriendo < MAX_A_LA_VEZ) {
+    const i = cola.findIndex((id) => !ocupadas.has(tareas.get(id).categoria));
+    if (i < 0) return;
+    correr(cola.splice(i, 1)[0]);
+  }
 }
 
 // ---------- HTTP ----------
@@ -267,9 +364,9 @@ const servidor = createServer(async (req, res) => {
       const { texto, contexto } = await cuerpo(req);
       if (!texto) return json(res, 400, { error: 'Falta el encargo' });
       const id = randomUUID().slice(0, 8);
-      tareas.set(id, { estado: 'en_cola', texto: String(texto).slice(0, 4000), contexto });
+      tareas.set(id, { estado: 'en_cola', texto: String(texto).slice(0, 4000), contexto, categoria: categoriaDe(texto) });
       cola.push(id);
-      console.log(`→ ${id} · ${texto}`);
+      console.log(`→ ${id} · [${tareas.get(id).categoria}] ${texto}`);
       siguiente();
       return json(res, 200, { id });
     }

@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 const HOME = mkdtempSync(join(tmpdir(), 'troco-'));
-const srv = spawn('node', ['servidor.mjs'], { env: { ...process.env, HOME, TROCO_PUERTO: '7799', TROCO_AUTO_PERMITIR: '1', TROCO_SIN_BONJOUR: '1', TROCO_SIN_ACTUALIZAR: '1', TROCO_CLAUDE: new URL('./claude-falso.mjs', import.meta.url).pathname } });
+const srv = spawn('node', ['servidor.mjs'], { env: { ...process.env, HOME, TROCO_PUERTO: '7799', TROCO_AUTO_PERMITIR: '1', TROCO_SIN_BONJOUR: '1', TROCO_SIN_ACTUALIZAR: '1', TROCO_SIN_ESCRITORIO: '1', TROCO_SPOTIFY_FALSO: join(HOME, 'spotify.txt'), TROCO_CLAUDE: new URL('./claude-falso.mjs', import.meta.url).pathname } });
 await new Promise((r) => srv.stdout.once('data', r));
 const codigo = JSON.parse(readFileSync(join(HOME, '.troco/config.json'), 'utf8')).codigo;
 const pedir = (m, ruta, body, clave = codigo) => fetch('http://127.0.0.1:7799' + ruta, { method: m, headers: { 'x-troco-clave': clave }, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, j: await r.json() }));
@@ -21,6 +21,15 @@ check('texto para Jira en inglés en detalle', a.resultado?.detalle.startsWith('
 const b = await esperar((await pedir('POST', '/tareas', { texto: 'revisa el METAC-48392' })).j.id);
 check('responde en una frase', /48392.*MAIA.*John/.test(b.resultado?.decir), JSON.stringify(b));
 check('recuerda el ticket en la memoria compartida', (await pedir('GET', '/memoria')).j.tickets['METAC-48392']?.asignado === 'John');
+const s = await esperar((await pedir('POST', '/tareas', { texto: 'pon musica lofi' })).j.id);
+let sonando = ''; try { sonando = readFileSync(join(HOME, 'spotify.txt'), 'utf8'); } catch {}
+check('música: le da play en la app de Spotify del Mac', sonando === 'spotify:playlist:37i9dQZF1DWWQRwui0ExPn' && /Lofi/.test(s.resultado?.decir), sonando + JSON.stringify(s));
+const g1 = await esperar((await pedir('POST', '/tareas', { texto: 'revisa mis correos de Gmail' })).j.id);
+const g2 = await esperar((await pedir('POST', '/tareas', { texto: 'y los correos de Gmail de hoy?' })).j.id);
+check('Gmail: el primer encargo abre el chat «Gmail»', /^gmail nuevo Gmail/.test(g1.resultado?.decir), JSON.stringify(g1));
+check('Gmail: el segundo retoma el mismo chat y trae el historial', /^gmail retomado Gmail con-historial/.test(g2.resultado?.decir), JSON.stringify(g2));
+const h = readFileSync(join(HOME, '.troco/historial.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+check('guarda el historial por categoría', h.filter((e) => e.categoria === 'Gmail').length === 2 && h.some((e) => e.categoria === 'Spotify'), JSON.stringify(h.map((e) => e.categoria)));
 const c = (await pedir('POST', '/tareas', { texto: 'algo lento' })).j.id;
 await new Promise((x) => setTimeout(x, 400));
 await pedir('POST', `/tareas/${c}/cancelar`);
