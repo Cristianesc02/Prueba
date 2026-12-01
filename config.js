@@ -54,6 +54,7 @@ export const DEFAULTS = {
     buscar_web: 'on',
     google_sheets: 'on',
     preguntar_a_claude: 'on',
+    encargar_al_mac: 'on',
     musica: 'on',
     buscar_info: 'on',
     enviar_telegram: 'on',

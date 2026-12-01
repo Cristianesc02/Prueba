@@ -690,6 +690,52 @@ check('Mac: lo encuentra solo en la Wi-Fi y se empareja al tocar "Permitir" (sin
 await pm.close();
 
 
+// ===== Chat 💬: le escribes "qué tareas tengo mañana en MAIA" → lo delega a la Mac → ves los pasos y la respuesta =====
+const pChat = await ctx.newPage();
+pChat.on('pageerror', (e) => errores.push('chat: ' + e.message));
+await pChat.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false, v2: true }));
+  localStorage.setItem('troco.mac', JSON.stringify({ direccion: '192.168.40.42:7777', codigo: '111111' }));
+  window.__alMac = [];
+  let consultas = 0;
+  const emitir = (o, ms = 30) => setTimeout(() => window.__trocoNativo?.(o), ms);
+  window.TrocoNativo = {
+    escuchar() {}, dejarDeEscuchar() {}, voces: () => '[]', hablar() {}, callar() {}, version: () => 9,
+    mac(id, metodo, url, codigo, cuerpo) {
+      const ruta = new URL(url).pathname;
+      const res = (status, body) => emitir({ tipo: 'mac', id, evento: 'respuesta', dato: JSON.stringify({ status, body: JSON.stringify(body) }) });
+      if (ruta === '/salud') return res(200, { ok: true });
+      if (ruta === '/tareas') return window.__alMac.push(JSON.parse(cuerpo).texto), res(200, { id: 'c1' });
+      if (ruta === '/tareas/c1')
+        return ++consultas < 2
+          ? res(200, { estado: 'trabajando', avance: 'Abriendo maia-hq.web.app', pasos: ['Abriendo maia-hq.web.app'] })
+          : res(200, { estado: 'listo', pasos: ['Abriendo maia-hq.web.app', 'Leyendo la página'], resultado: { decir: 'Mañana tienes 2 tareas en Mi Semana: QA del checkout y DataLayer de login.' } });
+      res(404, {});
+    },
+  };
+});
+await pChat.route('https://api.groq.com/openai/v1/models', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }] } }));
+await pChat.route('https://api.groq.com/openai/v1/chat/completions', (r) => {
+  const body = JSON.parse(r.request().postData());
+  const ultimo = body.messages[body.messages.length - 1];
+  if (ultimo.role === 'user' && body.tools?.some((t) => t.function.name === 'encargar_al_mac'))
+    return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'e1', type: 'function', function: { name: 'encargar_al_mac', arguments: JSON.stringify({ texto: 'Abre MAIA, Mi Semana, y dime qué tareas tengo para mañana' }) } }] } }] } });
+  return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: 'Listo, la Mac está revisando MAIA; te aviso.' } }] } });
+});
+await pChat.goto(URL_APP);
+await pChat.waitForTimeout(1500);
+await pChat.click('#ins-chat');
+await pChat.fill('#chatTexto', 'busca en maia qué tareas tengo para mañana');
+await pChat.press('#chatTexto', 'Enter');
+await pChat.waitForSelector('#chatLista .mac .resp', { timeout: 15000 }).catch(() => {});
+const textoChat = await pChat.textContent('#chatLista');
+check('chat: lo que escribes lo delega a la Mac sin decir "dile a la Mac"', /maia/i.test(await pChat.evaluate(() => window.__alMac[0] || '')));
+check('chat: se ven los pasos de la Mac y la respuesta concreta', /Abriendo maia-hq\.web\.app/.test(textoChat) && /2 tareas en Mi Semana/.test(textoChat) && /La Mac terminó/.test(textoChat), textoChat);
+await pChat.close();
+
+
 // ===== Groq lleno (429) → cambia de modelo · pastilla 8 am y 8 pm · nota repetida · interrumpir con la voz =====
 const p9 = await ctx.newPage();
 p9.on('pageerror', (e) => errores.push('p9: ' + e.message));

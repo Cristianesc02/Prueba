@@ -15,6 +15,7 @@ import { mac } from './mac.js';
 import { telegram, notion, google } from './integraciones.js';
 import { MODELOS_CLAUDE, probarClaude, pedirClaude } from './claude.js';
 import { spotify, REDIRECCION as SPOTIFY_REDIRECCION } from './spotify.js';
+import { chat } from './chat.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -112,17 +113,21 @@ let ultimoTicket = null;
 let ultimoDelMac = null; // { decir, detalle, cuando } para "¿ya quedaron?" / "¿qué te dijo la Mac?"
 let porConfirmar = null; // { texto } esperando un "sí"
 function hablarAhora(texto) {
+  chat.agregar('troco', texto);
   if (sesion?.decirYa) return sesion.decirYa(texto);
   decirPrueba(texto, { vozSistema: ajustes.vozSistema, tonoVoz: ajustes.tonoVoz, velocidadVoz: ajustes.velocidadVoz });
 }
 function encargarAlMac(texto) {
-  w.tarjetaVuela('mac', texto.slice(0, 80), 'en el Mac');
+  w.tarjetaVuela('mac', texto.slice(0, 80), 'en el Mac · míralo en 💬');
   cara.haciendo('trabajo_mac');
+  const idChat = chat.agregar('mac', texto, { tipo: 'encargo', estado: 'trabajando', pasos: [] });
   return mac
     .encargar(texto, { tickets: trabajo.resumen(), hoy: new Date().toLocaleString('es-CO') }, {
       alAvance: (f) => hablarAhora(f),
+      alPaso: (a, pasos) => chat.actualizar(idChat, { pasos }),
       alTerminar: (r) => {
         cara.haciendo(null);
+        chat.actualizar(idChat, { estado: r.error ? 'error' : 'listo', respuesta: r.decir || '', detalle: r.detalle || '' });
         ultimoDelMac = { ...r, cuando: Date.now() };
         if (r.tickets?.length) trabajo.fusionar(r.tickets);
         if (r.detalle) {
@@ -154,6 +159,7 @@ function encargarAlMac(texto) {
     })
     .catch((e) => {
       cara.haciendo(null);
+      chat.actualizar(idChat, { estado: 'error', respuesta: e.message });
       hablarAhora(e.message);
     });
 }
@@ -318,6 +324,7 @@ function reaccionarATexto(t) {
 function permisosEfectivos() {
   const p = { ...ajustes.acciones };
   if (!telegram.configurado()) p.enviar_telegram = 'off';
+  if (!mac.configurado()) p.encargar_al_mac = 'off';
   if (!notion.configurado() || !esApp) p.notion = 'off';
   // Sin Google conectado, Gmail y Calendar pueden ir por el Mac (Chrome con tu sesión).
   if (!google.conectado() || !google.disponible()) {
@@ -462,6 +469,11 @@ const app = {
       w.panelHTML(`📊 ${r.archivo}`, html);
     } else if (r.ok) w.tarjetaVuela('hoja', r.archivo, accion === 'agregar_fila' ? 'fila agregada' : 'actualizada');
     return { ...r, filas: r.filas?.slice(0, 40) };
+  },
+  encargarMac(texto) {
+    if (!mac.configurado()) return { ok: false, error: 'La Mac no está conectada (⚙ → Mac → Buscar mi Mac).' };
+    encargarAlMac(String(texto));
+    return { ok: true, nota: 'Ya se lo pasé a la Mac. Dile a Cristian en una frase que la Mac está en eso y que le avisas (y que lo puede ver en el chat 💬). No inventes el resultado.' };
   },
   async preguntarAClaude(texto) {
     // 1) Con clave de Claude: le pregunta directo y te responde en voz.
@@ -934,7 +946,8 @@ function instrucciones() {
       '- "qué notas tengo / muéstrame las notas" → mostrar_notas · "qué sabes de mí" → mostrar_notas con tipo datos\n' +
       '- "qué hora es" → mostrar_hora · "cómo está el clima" → clima\n' +
       '- "cancela el timer" → cancelar_temporizador · "cuánto falta" → ver_temporizadores\n' +
-      '- Para acompañar emociones fuertes puedes usar poner_cara.',
+      '- Para acompañar emociones fuertes puedes usar poner_cara.\n' +
+      '- Trabajo o diligencias que necesiten el computador (MAIA y Mi Semana, Jira, Figma, Gmail del trabajo, investigar a fondo en internet, revisar o llenar páginas, redactar documentos, organizar o planear su trabajo) → encargar_al_mac con la instrucción completa y clara. Hazlo de una, sin preguntar.',
     'Pomodoro / modo enfoque / concentrarse: llama modo_enfoque DE UNA (25 min, 5 de descanso, 4 bloques si no dice otra cosa) y DESPUÉS pregúntale en qué va a trabajar (si responde, usa empezar_trabajo). Nunca preguntes antes de arrancarlo.',
     'Recordatorios: si dice qué y cuándo, créalo de una. Si no dijo si se repite, créalo una vez y pregunta si quiere que se repita. Si falta qué o cuándo, pregunta solo eso.',
     'Si una herramienta devuelve ok:false, dile a Cristian que NO se pudo y por qué (nunca digas que quedó listo). ' +
@@ -1114,6 +1127,7 @@ async function despertar(textoInicial = '', porVoz = false) {
 }
 
 function anotar(quien, t) {
+  chat.anexar(quien === 'Cristian' ? 'tu' : 'troco', t);
   const ultimo = transcripcion[transcripcion.length - 1];
   if (ultimo && ultimo.quien === quien) ultimo.texto += t;
   else transcripcion.push({ quien, texto: t });
@@ -1446,6 +1460,44 @@ function pintarMusica() {
   est.innerHTML = `${N.permisoVolver?.() ? '✅' : '❌'} Volver a Troco después de Spotify`;
 }
 mac.alAviso = (t) => toast(t, 9000);
+
+// ---------- Chat (💬): historial de lo que hablan y de lo que hace la Mac; también se le puede escribir ----------
+function pintarChat() {
+  if ($('#chat').hidden) return;
+  const hora = (t) => new Date(t).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+  const ESTADO = { trabajando: '⏳ La Mac está en eso…', listo: '✅ La Mac terminó', error: '❌ No se pudo' };
+  const html = chat.lista
+    .slice(-80)
+    .map((m) =>
+      m.tipo === 'encargo'
+        ? `<div class="m mac"><div class="estado">💻 ${ESTADO[m.estado] || ''}</div><div>${w.esc(m.texto)}</div>${
+            m.pasos?.length ? `<ol>${m.pasos.map((p) => `<li>${w.esc(p)}</li>`).join('')}</ol>` : ''
+          }${m.respuesta ? `<div class="resp">${w.esc(m.respuesta)}</div>` : ''}${m.detalle ? `<pre>${w.esc(m.detalle)}</pre>` : ''}<small>${hora(m.cuando)}</small></div>`
+        : `<div class="m ${m.quien}">${w.esc(m.texto)}<small>${m.quien === 'tu' ? 'Tú' : ajustes.nombre} · ${hora(m.cuando)}</small></div>`,
+    )
+    .join('');
+  const l = $('#chatLista');
+  const abajo = l.scrollHeight - l.scrollTop - l.clientHeight < 80;
+  l.innerHTML = html || '<p class="vacio">Aquí queda todo lo que hablas con Troco y lo que hace la Mac.</p>';
+  if (abajo) l.scrollTop = l.scrollHeight;
+}
+chat.alCambiar = pintarChat;
+$('#ins-chat').addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('#chat').hidden = false;
+  pintarChat();
+  $('#chatLista').scrollTop = $('#chatLista').scrollHeight;
+});
+$('#chatCerrar').addEventListener('click', () => ($('#chat').hidden = true));
+$('#chat').addEventListener('click', (e) => e.stopPropagation());
+$('#chat').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('#chatForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const t = $('#chatTexto').value.trim();
+  if (!t) return;
+  $('#chatTexto').value = '';
+  await pedidoEscrito(t);
+});
 $('#macBuscar').addEventListener('click', async () => {
   $('#macEstado').textContent = 'Buscando el Mac en la Wi-Fi…';
   const ok = await mac.autoconectar({ insistir: true });
@@ -1645,29 +1697,32 @@ setTimeout(async () => {
 }, 5000);
 
 // ---------- Pedidos por Telegram: Cristian le escribe al bot y Troco lo hace ----------
-let historialTelegram = [];
-async function responderTelegram(texto) {
-  toast('📨 Telegram: ' + texto.slice(0, 80), 5000);
-  cara.reaccionar('asentir');
+
+// Pedidos escritos (Telegram o el chat 💬): misma lógica que la voz, con las herramientas.
+let historialEscrito = [];
+async function resolverEscrito(texto, via) {
   trabajando('');
   const acciones = crearAcciones(permisosEfectivos(), app);
-  const tools = aOpenAI(accionesPara([texto, ...historialTelegram.filter((m) => m.role === 'user').slice(-1).map((m) => m.content)], acciones.declaraciones));
-  const sistema = instrucciones() + '\n\nEste mensaje llegó por Telegram (Cristian te escribe desde el celular). Haz lo que pide con tus herramientas y responde por escrito, corto, puedes usar emojis.';
+  const tools = aOpenAI(accionesPara([texto, ...historialEscrito.filter((m) => m.role === 'user').slice(-1).map((m) => m.content)], acciones.declaraciones));
+  const sistema =
+    instrucciones() +
+    (via === 'telegram'
+      ? '\n\nEste mensaje llegó por Telegram (Cristian te escribe desde el celular). Haz lo que pide con tus herramientas y responde por escrito, corto, puedes usar emojis.'
+      : '\n\nEste mensaje lo escribió Cristian en el chat de la tablet. Haz lo que pide con tus herramientas y responde por escrito, corto.');
   const rapido = await atajo(texto);
   if (rapido) {
     trabajando(null);
-    await telegram.enviar('✅ ' + rapido.decir);
-    return;
+    return '✅ ' + rapido.decir;
   }
-  historialTelegram.push({ role: 'user', content: texto });
-  historialTelegram = historialTelegram.slice(-16);
-  while (historialTelegram.length && historialTelegram[0].role !== 'user') historialTelegram.shift();
+  historialEscrito.push({ role: 'user', content: texto });
+  historialEscrito = historialEscrito.slice(-16);
+  while (historialEscrito.length && historialEscrito[0].role !== 'user') historialEscrito.shift();
   let respuesta = '';
   try {
     for (let vuelta = 0; vuelta < 4; vuelta++) {
-      const msg = await pedirLLM([{ role: 'system', content: sistema }, ...historialTelegram], tools);
+      const msg = await pedirLLM([{ role: 'system', content: sistema }, ...historialEscrito], tools);
       if (msg.tool_calls?.length) {
-        historialTelegram.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls, _claude: msg._claude });
+        historialEscrito.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls, _claude: msg._claude });
         for (const tc of msg.tool_calls) {
           let args = {};
           try {
@@ -1680,19 +1735,32 @@ async function responderTelegram(texto) {
           } catch (e) {
             r = { ok: false, error: String(e.message || e) };
           }
-          historialTelegram.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(r) });
+          historialEscrito.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(r) });
         }
         continue;
       }
       respuesta = (msg.content || '').trim();
-      historialTelegram.push({ role: 'assistant', content: respuesta, _claude: msg._claude });
+      historialEscrito.push({ role: 'assistant', content: respuesta, _claude: msg._claude });
       break;
     }
   } catch (e) {
     respuesta = '⚠️ ' + e.message;
   }
   trabajando(null);
-  await telegram.enviar(respuesta || 'Listo ✅');
+  return respuesta || 'Listo ✅';
+}
+async function responderTelegram(texto) {
+  toast('📨 Telegram: ' + texto.slice(0, 80), 5000);
+  cara.reaccionar('asentir');
+  chat.agregar('tu', '📨 ' + texto);
+  const r = await resolverEscrito(texto, 'telegram');
+  chat.agregar('troco', r);
+  await telegram.enviar(r);
+}
+async function pedidoEscrito(texto) {
+  chat.agregar('tu', texto);
+  cara.reaccionar('asentir');
+  chat.agregar('troco', await resolverEscrito(texto, 'chat'));
 }
 let telegramActivo = false;
 function escucharTelegram() {

@@ -73,7 +73,7 @@ function argumentos(texto, contexto, reanudar) {
   ].filter(Boolean).join('\n\n');
   const a = [
     '-p', prompt,
-    '--output-format', 'json',
+    '--output-format', 'stream-json', '--verbose', // línea por línea: así la tablet ve qué va haciendo
     '--append-system-prompt-file', join(AQUI, 'reglas.md'),
     '--max-turns', '60',
     // Solo lo necesario: leer y Claude en Chrome. Nada de comandos ni de editar archivos.
@@ -87,8 +87,48 @@ function argumentos(texto, contexto, reanudar) {
   return a;
 }
 
+// Lo que va haciendo, en palabras de Cristian (para el chat de la tablet).
+function avanceDe(linea) {
+  let j;
+  try {
+    j = JSON.parse(linea);
+  } catch {
+    return null;
+  }
+  if (j.type !== 'assistant') return null;
+  for (const b of j.message?.content || []) {
+    if (b.type === 'text' && b.text?.trim()) return b.text.trim().split(/(?<=[.!?])\s/)[0].slice(0, 120);
+    if (b.type !== 'tool_use') continue;
+    const n = b.name || '';
+    const i = b.input || {};
+    if (/navigate/.test(n) && i.url) {
+      try {
+        return 'Abriendo ' + new URL(i.url.startsWith('http') ? i.url : 'https://' + i.url).hostname.replace(/^www\./, '');
+      } catch {
+        return 'Abriendo una página';
+      }
+    }
+    if (/tabs_create/.test(n)) return 'Abriendo una pestaña en Chrome';
+    if (/read_page|get_page_text|find/.test(n)) return 'Leyendo la página';
+    if (/form_input/.test(n)) return 'Escribiendo en la página';
+    if (/computer/.test(n)) return /click/.test(i.action || '') ? 'Haciendo clic' : /type|key/.test(i.action || '') ? 'Escribiendo' : /scroll/.test(i.action || '') ? 'Bajando en la página' : 'Mirando la pantalla';
+    if (/^(Read|Glob|Grep)$/.test(n)) return 'Revisando archivos';
+  }
+  return null;
+}
+
 function leerResultado(stdout) {
-  const j = JSON.parse(stdout);
+  // stream-json: la última línea "result" trae la respuesta. (También acepta un JSON único.)
+  const lineas = String(stdout).trim().split('\n').filter(Boolean);
+  let j = null;
+  for (let k = lineas.length - 1; k >= 0 && !j; k--) {
+    try {
+      const o = JSON.parse(lineas[k]);
+      if (o.type === 'result' || o.structured_output || 'result' in o) j = o;
+    } catch {}
+  }
+  if (!j) throw new Error('sin resultado');
+  if (j.is_error) throw new Error(String(j.result || j.subtype || 'error de Claude Code'));
   let r = j.structured_output;
   if (!r) {
     // Por si no vino estructurado: busca el último {...} en el texto.
@@ -114,9 +154,28 @@ function correr(id) {
   t.proceso = p;
   let out = '';
   let err = '';
-  p.stdout.on('data', (d) => (out += d));
+  let resto = '';
+  p.stdout.on('data', (d) => {
+    out += d;
+    resto += d;
+    const partes = resto.split('\n');
+    resto = partes.pop();
+    for (const l of partes) {
+      const a = avanceDe(l);
+      if (a) {
+        t.avance = a;
+        t.pasos = [...(t.pasos || []), a].slice(-8);
+      }
+    }
+  });
   p.stderr.on('data', (d) => (err += d));
+  // Nada se queda colgado: a los 8 minutos se corta y se avisa.
+  const limite = setTimeout(() => {
+    t.error = 'Se demoró demasiado (más de 8 minutos) y lo corté.';
+    p.kill('SIGTERM');
+  }, 8 * 60000);
   p.on('close', (code) => {
+    clearTimeout(limite);
     corriendo--;
     if (t.estado === 'cancelada') return siguiente();
     try {
@@ -126,9 +185,9 @@ function correr(id) {
       t.resultado = resultado;
       t.estado = 'listo';
       console.log(`✔ ${id} · ${resultado.decir}`);
-    } catch {
+    } catch (e) {
       t.estado = 'error';
-      t.error = code === 0 ? 'Respuesta que no entendí' : (err.trim().split('\n').pop() || `Claude Code terminó con código ${code}`);
+      t.error ||= e.message !== 'sin resultado' ? e.message : code === 0 ? 'Respuesta que no entendí' : (err.trim().split('\n').pop() || `Claude Code terminó con código ${code}`);
       console.log(`✖ ${id} · ${t.error}`);
     }
     siguiente();
@@ -227,7 +286,7 @@ const servidor = createServer(async (req, res) => {
         console.log(`■ ${m[1]} cancelada`);
         return json(res, 200, { ok: true });
       }
-      return json(res, 200, { estado: t.estado, resultado: t.resultado, error: t.error });
+      return json(res, 200, { estado: t.estado, resultado: t.resultado, error: t.error, avance: t.avance, pasos: t.pasos });
     }
     if (req.method === 'GET' && url.pathname === '/memoria') return json(res, 200, memoria());
     return json(res, 404, { error: 'No existe' });
@@ -235,6 +294,33 @@ const servidor = createServer(async (req, res) => {
     return json(res, 400, { error: e.message });
   }
 });
+
+// Se actualiza solo desde el repo de Troco (git pull) y se reinicia (launchd lo vuelve a arrancar).
+function actualizarme() {
+  if (process.env.TROCO_SIN_ACTUALIZAR || corriendo || cola.length) return;
+  const repo = join(AQUI, '..');
+  const rev = () => new Promise((ok) => {
+    let o = '';
+    const g = spawn('git', ['-C', repo, 'rev-parse', 'HEAD']);
+    g.stdout.on('data', (d) => (o += d));
+    g.on('close', () => ok(o.trim()));
+    g.on('error', () => ok(''));
+  });
+  rev().then((antes) => {
+    if (!antes) return;
+    const g = spawn('git', ['-C', repo, 'pull', '--ff-only', '-q'], { stdio: 'ignore' });
+    g.on('error', () => {});
+    g.on('close', async () => {
+      const despues = await rev();
+      if (despues && despues !== antes && !corriendo) {
+        console.log('↻ Troco se actualizó; reiniciando');
+        process.exit(0);
+      }
+    });
+  });
+}
+setTimeout(actualizarme, 15000);
+setInterval(actualizarme, 2 * 3600e3);
 
 servidor.listen(PUERTO, '0.0.0.0', () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);

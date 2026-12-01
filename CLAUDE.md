@@ -22,6 +22,9 @@ Asistente de voz con cara animada para su tablet (Lenovo TB336FU, Android 16, ar
 - Gmail/Calendar/«pregúntale a Claude»: si Google no está conectado y hay Mac, van al Mac (Claude Code + Chrome).
 - Mac sin escribir nada: el agente se anuncia por Bonjour (`_troco._tcp`); la app lo busca (`buscarMac`, o barre la red
   buscando el puerto 7777) y pide `/emparejar`, que muestra «Permitir» en el Mac y devuelve el código.
+- Chat 💬 (`chat.js`): historial de voz, Telegram y encargos al Mac (con sus pasos); también se le escribe.
+  Acción `encargar_al_mac`: Troco delega solo el trabajo de computador. El agente del Mac usa stream-json para contar
+  los pasos, corta a los 8 min y se actualiza solo con `git pull` (rama de trabajo) + reinicio de launchd.
 - Spotify «de fábrica»: `CLIENT_ID_TROCO` en `spotify.js` (no es secreto). Con él, la primera vez que pide música se abre el permiso.
 - Más módulos: `agenda.js` (recordatorios con fecha/repetición), `integraciones.js` (Telegram: avisos y pedidos
   solo desde su chat; Notion vía puente nativo; Google con inicio de sesión nativo), `claude.js` (cerebro opcional de pago).

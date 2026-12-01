@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 const HOME = mkdtempSync(join(tmpdir(), 'troco-'));
-const srv = spawn('node', ['servidor.mjs'], { env: { ...process.env, HOME, TROCO_PUERTO: '7799', TROCO_AUTO_PERMITIR: '1', TROCO_SIN_BONJOUR: '1', TROCO_CLAUDE: new URL('./claude-falso.mjs', import.meta.url).pathname } });
+const srv = spawn('node', ['servidor.mjs'], { env: { ...process.env, HOME, TROCO_PUERTO: '7799', TROCO_AUTO_PERMITIR: '1', TROCO_SIN_BONJOUR: '1', TROCO_SIN_ACTUALIZAR: '1', TROCO_CLAUDE: new URL('./claude-falso.mjs', import.meta.url).pathname } });
 await new Promise((r) => srv.stdout.once('data', r));
 const codigo = JSON.parse(readFileSync(join(HOME, '.troco/config.json'), 'utf8')).codigo;
 const pedir = (m, ruta, body, clave = codigo) => fetch('http://127.0.0.1:7799' + ruta, { method: m, headers: { 'x-troco-clave': clave }, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, j: await r.json() }));
@@ -16,6 +16,7 @@ check('código incorrecto → 401', (await pedir('GET', '/salud', null, '000000'
 check('salud con código', (await pedir('GET', '/salud')).j.ok === true);
 const a = await esperar((await pedir('POST', '/tareas', { texto: 'redacta un texto para Jira: no necesitamos criterios' })).j.id);
 check('llama a Claude Code con Chrome, dontAsk, reglas y esquema', a.resultado?.decir === 'Listo.', JSON.stringify(a));
+check('cuenta lo que va haciendo ("Abriendo mail.google.com")', (a.pasos || []).includes('Abriendo mail.google.com'), JSON.stringify(a.pasos));
 check('texto para Jira en inglés en detalle', a.resultado?.detalle.startsWith('No new Analytics'));
 const b = await esperar((await pedir('POST', '/tareas', { texto: 'revisa el METAC-48392' })).j.id);
 check('responde en una frase', /48392.*MAIA.*John/.test(b.resultado?.decir), JSON.stringify(b));

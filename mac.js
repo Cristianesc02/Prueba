@@ -125,27 +125,38 @@ export const mac = {
   },
 
   // Encarga algo al Mac y avisa al terminar (alTerminar recibe { decir, detalle, tickets }).
-  async encargar(texto, contexto, { alTerminar, alAvance } = {}) {
+  async encargar(texto, contexto, { alTerminar, alAvance, alPaso } = {}) {
     const { id } = await pedir('POST', '/tareas', { texto, contexto });
     mac.tareas.set(id, { texto, inicio: Date.now() });
-    let avisado = false;
+    let avisado = 0;
+    let ultimo = '';
+    let desde = Date.now();
     const revisar = async () => {
       if (!mac.tareas.has(id)) return; // cancelada
       try {
         const t = await pedir('GET', `/tareas/${id}`);
-        if (t.estado === 'listo' || t.estado === 'error') {
+        if (t.estado === 'listo' || t.estado === 'error' || t.estado === 'cancelada') {
           mac.tareas.delete(id);
-          alTerminar?.(t.estado === 'listo' ? t.resultado || {} : { decir: 'No pude terminarlo en el Mac: ' + (t.error || 'error'), error: true });
+          alTerminar?.(t.estado === 'listo' ? t.resultado || {} : { decir: 'No pude terminarlo en el Mac: ' + (t.error || 'se canceló'), error: true });
           return;
         }
-        if (!avisado && Date.now() - mac.tareas.get(id).inicio > 45000) {
-          avisado = true;
-          alAvance?.('Sigo en eso, te aviso.');
+        if (t.avance && t.avance !== ultimo) {
+          ultimo = t.avance;
+          desde = Date.now();
+          alPaso?.(t.avance, t.pasos || []);
+        }
+        const lleva = Date.now() - mac.tareas.get(id).inicio;
+        if (!avisado && lleva > 45000) {
+          avisado = 1;
+          alAvance?.(ultimo ? `Sigo en eso: ${ultimo.toLowerCase()}.` : 'Sigo en eso, te aviso.');
+        } else if (avisado === 1 && Date.now() - desde > 120000) {
+          avisado = 2;
+          alAvance?.('La Mac lleva rato quieta. Puede que Chrome en la Mac esté pidiendo un permiso: revisa si hay un aviso de Claude y dale Permitir.');
         }
       } catch {}
-      setTimeout(revisar, 3000);
+      setTimeout(revisar, 2500);
     };
-    setTimeout(revisar, 2500);
+    setTimeout(revisar, 2000);
     return id;
   },
 

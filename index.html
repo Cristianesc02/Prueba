@@ -22,6 +22,7 @@
     <div id="relojes" hidden></div>
     <div id="trabajo" hidden><span></span><button aria-label="Terminar">■</button></div>
     <div id="insignias">
+      <button id="ins-chat" aria-label="Ver el chat">💬 <b>Chat</b></button>
       <button id="ins-notas" aria-label="Ver notas" hidden>📝 <b>0</b></button>
       <button id="ins-datos" aria-label="Ver lo que sé de ti" hidden>🧠 <b>0</b></button>
       <button id="ins-tareas" aria-label="Ver tareas" hidden>✅ <b>0</b></button>
@@ -35,6 +36,11 @@
 
   <button id="engranaje" aria-label="Ajustes">⚙</button>
   <div id="widgets"></div>
+  <aside id="chat" hidden>
+    <header><h2>💬 Chat con Troco</h2><button id="chatCerrar" aria-label="Cerrar">✕</button></header>
+    <div id="chatLista"></div>
+    <form id="chatForm"><input id="chatTexto" placeholder="Escríbele a Troco o encárgale algo a la Mac…" autocomplete="off"><button>Enviar</button></form>
+  </aside>
 
   <dialog id="ajustes">
     <form method="dialog" id="form">

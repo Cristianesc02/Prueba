@@ -171,6 +171,13 @@ export const DECLARACIONES = {
       required: ['accion', 'hoja'],
     },
   },
+  encargar_al_mac: {
+    description:
+      'Le delega un trabajo a Claude en el Mac de Cristian, que usa Chrome con sus sesiones: MAIA (ver o crear tareas, "Mi Semana"), Jira (solo leer), Figma, ' +
+      'Gmail del trabajo, investigar a fondo en internet, revisar o llenar páginas, redactar textos o documentos, organizar su trabajo. Tarda de segundos a minutos; ' +
+      'el resultado llega solo después (se lo dices cuando llegue).',
+    parameters: { type: 'OBJECT', properties: { texto: S('La instrucción completa para el Mac, en español, con todos los datos que dio Cristian (fechas: escribe la fecha real).') }, required: ['texto'] },
+  },
   preguntar_a_claude: {
     description: 'Abre la app de Claude en la tablet con una pregunta lista (para respuestas largas o trabajos que Cristian quiera hacer allá).',
     parameters: { type: 'OBJECT', properties: { texto: S('Lo que se le pregunta a Claude.') }, required: ['texto'] },
@@ -210,7 +217,7 @@ export const DECLARACIONES = {
 };
 
 // Para no gastar el cupo gratis: a cada pedido solo se le mandan las acciones relacionadas.
-const NUCLEO = ['recordatorio', 'temporizador', 'guardar_nota', 'agregar_tarea', 'recordar_dato', 'musica', 'buscar_web'];
+const NUCLEO = ['recordatorio', 'temporizador', 'guardar_nota', 'agregar_tarea', 'recordar_dato', 'musica', 'buscar_web', 'encargar_al_mac'];
 const GRUPOS = [
   [/recuerd|alarma|avis|despiert|pastilla|medicina|cita/, ['recordatorio', 'ver_temporizadores', 'cancelar_temporizador']],
   [/timer|temporizador|cuenta|minuto|segundo|cancel|cuanto falta|quita/, ['temporizador', 'cancelar_temporizador', 'ver_temporizadores']],
@@ -284,6 +291,7 @@ export function crearAcciones(permisos, app) {
     buscar_web: ({ pregunta }) => app.buscarWeb(pregunta),
     google_sheets: (args) => app.sheets(args),
     preguntar_a_claude: ({ texto }) => app.preguntarAClaude(texto),
+    encargar_al_mac: ({ texto }) => app.encargarMac(texto),
     musica: (args) => app.musica(args),
     buscar_info: ({ tema }) => app.buscarInfo(tema),
     enviar_telegram: ({ texto }) => app.enviarTelegram(texto),
