@@ -1,18 +1,20 @@
-// La casita de Troco: tres cuartos (juegos, oficina, cuarto). Troco camina entre ellos según lo que pasa:
-// juega cuando no le hablas, va a su escritorio cuando le hablas y se acuesta de noche.
+// La casita de Troco: cinco zonas (afuera, juegos, sala, oficina, cuarto). Troco camina entre ellas según lo que pasa:
+// cuando no le hablas juega, descansa en la sala o sale al jardín; va a su escritorio cuando le hablas y se acuesta de noche.
+// La cámara lo sigue al mismo ritmo que camina, y el perrito y el gatico lo acompañan (caminan, se voltean, se echan).
 // La cara animada de siempre (face.js) va dentro de su casco, así conserva expresiones y boca que habla.
 // Tiene la misma interfaz que Cara, así app.js no cambia.
 import { Cara } from './face.js';
-import { W, DEFS, DEFS_EXTRA, casa, delante, troco, perrito, gatico, ovillo, balon, CSS } from './casa-arte.js';
+import { W, ANCHO, ZONAS, DEFS, DEFS_EXTRA, casa, delante, troco, perrito, gatico, ovillo, balon, CSS } from './casa-arte.js';
 
 const T = 0.62; // tamaño de Troco en el cuarto
 const PISO = 470; // y de Troco parado
 const BUSCA = /buscar|gmail|notas|tareas|festivos|informe|calendario|sheets|notion|clima|tasa|buenos|cierre/;
+const X = (zona, x) => ZONAS.indexOf(zona) * W + x; // x dentro de una zona → x del mundo
 const CONFETI = ['#ffd36e', '#ff8fb1', '#7cf7ff', '#a99cff', '#6be675', '#ff8a4c'];
 
 const CSS_EXTRA = `
 #casa{position:fixed;inset:0;overflow:hidden;z-index:0;background:#141433}
-#casa-mundo{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform 2.4s cubic-bezier(.55,0,.25,1)}
+#casa-mundo{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 #casa .confeti-capa{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #casa .noche-capa{pointer-events:none}
 #casa .bombillo{opacity:.85}
@@ -21,7 +23,6 @@ const CSS_EXTRA = `
 #casa #cara .zzz{display:none}
 #casa #cara .brillo,#casa #cara .simbolo,#casa #cara .cargando circle{filter:none}
 #casa{contain:strict}
-#casa-mundo.moviendo{will-change:transform}
 #casa .moviendo .nubes,#casa .moviendo .cometa,#casa .moviendo .cola-cometa,#casa .moviendo .pj,#casa .moviendo .vapor,#casa .moviendo .titila{animation-play-state:paused}
 #casa .habla .bd{animation:k-gesto 1.6s ease-in-out infinite}
 #casa .habla .bi{animation:k-gesto2 2.1s ease-in-out infinite}
@@ -38,7 +39,7 @@ const CSS_EXTRA = `
 #casa .asiente-c .cabeza{animation:k-asiente .45s ease-in-out 2}
 #casa .acostado .bd,#casa .acostado .bi{animation:none}
 #casa .troco{transition:transform var(--dur,2.4s) cubic-bezier(.45,0,.3,1)}
-#casa .perro,#casa .gato,#casa .balon-p,#casa .ovillo-g{transition:transform var(--pdur,1.6s) cubic-bezier(.5,0,.3,1)}
+#casa .perro,#casa .gato,#casa .balon-p,#casa .ovillo-g{transition:transform var(--pdur,1.6s) var(--pease,cubic-bezier(.5,0,.3,1))}
 body.con-casa #subtitulo{text-shadow:0 2px 6px #000,0 0 2px #000}
 body.con-casa #pista{text-shadow:0 2px 6px #000}
 body.con-casa #ambiente{display:none}
@@ -46,6 +47,7 @@ body.con-casa #ambiente{display:none}
 `;
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const azar = (a) => a[Math.floor(Math.random() * a.length)];
 
 export class Casa {
   constructor(escena, svgCara) {
@@ -60,7 +62,7 @@ export class Casa {
     this.raiz = document.createElement('div');
     this.raiz.id = 'casa';
     this.raiz.setAttribute('aria-hidden', 'true');
-    this.raiz.innerHTML = `<svg id="casa-mundo" xmlns="http://www.w3.org/2000/svg" width="${3 * W}" height="800" viewBox="0 0 ${3 * W} 800">${DEFS}${DEFS_EXTRA}
+    this.raiz.innerHTML = `<svg id="casa-mundo" xmlns="http://www.w3.org/2000/svg" width="${ANCHO}" height="800" viewBox="0 0 ${ANCHO} 800">${DEFS}${DEFS_EXTRA}
       ${casa}
       <g class="balon-p" id="c-balon">${balon('')}</g>
       <g class="ovillo-g" id="c-ovillo">${ovillo}</g>
@@ -68,12 +70,13 @@ export class Casa {
       ${delante}
       <g class="gato" id="c-gato">${gatico}</g>
       <g class="perro" id="c-perro">${perrito}</g>
-      <rect class="noche-capa" width="${3 * W}" height="800" fill="#0b0f2e"/>
+      <rect class="noche-capa" width="${ANCHO}" height="800" fill="#0b0f2e"/>
     </svg><svg class="confeti-capa" viewBox="0 0 1280 800" preserveAspectRatio="none"><g class="confeti">${conf}</g></svg>`;
     escena.prepend(this.raiz);
     this.svg = this.raiz.querySelector('#casa-mundo');
     this.capaConfeti = this.raiz.querySelector('.confeti-capa');
     this.el = (id) => this.svg.querySelector('#c-' + id);
+    this.zonasEl = [...this.svg.querySelectorAll('.zona')];
 
     // La cara de siempre, dentro del casco.
     this.svgCara = svgCara;
@@ -83,18 +86,20 @@ export class Casa {
     this.cara = new Cara(svgCara, { juegos: false, fps: 30 });
 
     this.clases = new Set();
-    this.pos = { x: 520, y: PISO, s: T, r: 0 };
+    this.pos = { x: X('juegos', 520), y: PISO, s: T, r: 0 };
+    this.pp = {}; // dónde está cada mascota/juguete
     this.destino = 'juego';
+    this.zonaJuego = 'juegos';
     this.mov = 0; // cambia cada vez que Troco tiene un nuevo destino (cancela lo anterior)
     this.estado = 'durmiendo';
-    this.zoom = { cx: 640, cy: 400, z: 1 };
+    this.zoom = { cx: X('juegos', 640), cy: 400, z: 1 };
 
-    this.#mueve('troco', 520, PISO, T, 0.01);
-    this.#mueve('perro', 860, 650, 1, 0.01);
-    this.#mueve('gato', 330, 660, 1, 0.01);
-    this.#mueve('ovillo', 400, 690, 1, 0.01);
-    this.#mueve('balon', 640, 690, 1, 0.01);
-    this.#camara(640, 400, 1, true);
+    this.#mueve('troco', X('juegos', 520), PISO, T, 0.01);
+    this.#mueve('perro', X('juegos', 860), 650, 1, 0.01);
+    this.#mueve('gato', X('juegos', 330), 660, 1, 0.01);
+    this.#mueve('ovillo', X('juegos', 400), 690, 1, 0.01);
+    this.#mueve('balon', X('juegos', 640), 690, 1, 0.01);
+    this.#camara(X('juegos', 640), 400, 1, true);
     this.#noche();
     setInterval(() => this.#noche(), 60000);
     addEventListener('resize', () => this.#camara(this.zoom.cx, this.zoom.cy, this.zoom.z, true));
@@ -136,7 +141,7 @@ export class Casa {
     const r = this.cara.reaccionar(n);
     if (n === 'celebrar') {
       this.#confeti();
-      if (!this.clases.has('sentado') && !this.clases.has('acostado')) this.#flash('celebra', 1800);
+      if (!this.clases.has('sentado') && !this.clases.has('acostado') && !this.clases.has('sofa')) this.#flash('celebra', 1800);
     } else if (n === 'risa' || n === 'feliz') this.#flash('brinco', 1200);
     else if (n === 'asentir') this.#flash('asiente-c', 900);
     return r;
@@ -159,10 +164,13 @@ export class Casa {
     const h = new Date().getHours();
     return h >= 22 || h < 6;
   }
+  #esNoche() {
+    const h = new Date().getHours();
+    return h >= 19 || h < 6;
+  }
 
   #noche() {
-    const h = new Date().getHours();
-    this.#clase('noche', h >= 19 || h < 6);
+    this.#clase('noche', this.#esNoche());
     if (this.estado === 'durmiendo' && this.destino !== (this.#horaDeDormir() ? 'cama' : 'juego')) this.setEstado('durmiendo');
   }
 
@@ -170,14 +178,13 @@ export class Casa {
     if (this.destino === 'oficina') return this.#poseOficina();
     this.destino = 'oficina';
     const tok = ++this.mov;
-    this.#camara(W + 640, 400, 1);
-    this.#mueve('gato', W + 300, 660, 1, 2.6);
-    this.el('gato').classList.remove('gato-juega', 'gato-duerme');
-    if (!(await this.#caminar(W + 640, tok))) return;
-    this.#mueve('troco', W + 640, 372, T, 0.6);
+    this.#mascota('perro', X('oficina', 300), 660, { echado: true });
+    this.#mascota('gato', X('oficina', 900), 452, { s: 0.8, despues: 600 });
+    // Le hablaste: va rápido (corre si está lejos) y la cámara lo acompaña.
+    if (!(await this.#caminar(X('oficina', 640), tok, { rapido: true }))) return;
+    this.#mueve('troco', X('oficina', 640), 372, T, 0.6);
     this.#clase('sentado', true);
-    this.#camara(W + 640, 330, 2);
-    this.#mueve('gato', W + 900, 452, 0.8, 1.2);
+    this.#camara(X('oficina', 640), 330, 2, false, 1.1);
     this.#poseOficina();
   }
 
@@ -202,137 +209,288 @@ export class Casa {
     if (this.destino === 'cama') return;
     this.destino = 'cama';
     const tok = ++this.mov;
-    this.#camara(2 * W + 640, 400, 1);
-    this.#mueve('gato', 2 * W + 760, 500, 0.9, 3.2);
-    if (!(await this.#caminar(2 * W + 430, tok))) return;
+    this.#mascota('gato', X('cuarto', 760), 500, { s: 0.9, duerme: true });
+    this.#mascota('perro', X('cuarto', 1000), 690, { echado: true, duerme: true });
+    if (!(await this.#caminar(X('cuarto', 430), tok))) return;
     this.#clase('acostado', true);
-    this.#mueve('troco', 2 * W + 430, 466, 0.5, 0.8, -90);
-    this.el('gato').classList.add('gato-duerme');
-    this.#camara(2 * W + 520, 470, 1.3);
+    this.#mueve('troco', X('cuarto', 430), 466, 0.5, 0.8, -90);
+    this.#camara(X('cuarto', 520), 470, 1.3, false, 1.6);
   }
 
   async #irAJugar() {
     if (this.destino === 'juego') return;
     this.destino = 'juego';
     const tok = ++this.mov;
-    this.#camara(640, 400, 1);
-    this.#mueve('gato', 330, 660, 1, 3);
-    this.el('gato').classList.remove('gato-duerme');
-    if (!(await this.#caminar(520, tok))) return;
-    this.#jugar(tok);
+    this.zonaJuego = this.#esNoche() ? 'sala' : 'juegos';
+    if (!(await this.#irAZona(this.zonaJuego, tok))) return;
+    this.#vivir(tok);
+  }
+
+  // Va a una zona: Troco camina (la cámara lo sigue) y las mascotas lo acompañan.
+  async #irAZona(zona, tok) {
+    const x = { afuera: 640, juegos: 520, sala: 640 }[zona];
+    this.#mascota('perro', X(zona, x + 260), 660);
+    if (zona !== 'afuera' || Math.random() < 0.5) this.#mascota('gato', X(zona, x - 220), 664, { despues: 500 });
+    if (zona === 'juegos') {
+      this.#mueve('balon', X('juegos', 640), 690, 1, 0.01);
+      this.#mueve('ovillo', X('juegos', 400), 690, 1, 0.01);
+    }
+    return this.#caminar(X(zona, x), tok);
   }
 
   // Camina hasta x (de pie). Devuelve false si a mitad de camino le cambiaron el destino.
-  async #caminar(x, tok) {
-    ['sentado', 'acostado', 'escucha', 'habla', 'bebe', 'lee', 'lanza', 'tira', 'celebra', 'saluda', 'agarra', 'tiene-libro'].forEach((c) => this.#clase(c, false));
+  async #caminar(x, tok, { rapido = false } = {}) {
+    ['sentado', 'acostado', 'sofa', 'columpia', 'escucha', 'habla', 'bebe', 'lee', 'lanza', 'tira', 'celebra', 'saluda', 'agarra', 'tiene-libro', 'acaricia', 'mira-arriba'].forEach((c) => this.#clase(c, false));
     clearTimeout(this._cafe);
     if (this.pos.r || this.pos.y !== PISO) {
-      // Se levanta (de la cama o de la silla).
-      this.#mueve('troco', this.pos.x, PISO, T, 0.6, 0);
-      await esperar(650);
+      // Se levanta (de la cama, la silla, el sofá o el columpio).
+      this.#mueve('troco', this.pos.x, PISO, T, 0.5, 0);
+      if (this.zoom.z !== 1) this.#camara(this.pos.x, 400, 1, false, 0.6);
+      await esperar(520);
       if (tok !== this.mov) return false;
     }
     const dx = Math.abs(x - this.pos.x);
     if (dx > 8) {
-      const dur = Math.min(4.2, Math.max(0.6, dx / 470));
+      // Velocidad constante: lejos corre (pero nunca tarda una eternidad).
+      const vel = rapido ? 900 : 440;
+      const dur = Math.min(rapido ? 2.4 : 5, Math.max(0.6, dx / vel));
+      const corre = dx / dur > 620;
       this.#clase('camina', true);
-      this.#mueve('troco', x, PISO, T, dur);
+      this.#clase('corre-t', corre);
+      this.#mueve('troco', x, PISO, T, dur, 0, 'cubic-bezier(.35,.05,.35,1)');
+      this.#camara(x, 400, 1, false, dur, 'cubic-bezier(.35,.05,.35,1)');
       await esperar(dur * 1000);
+      this.#clase('corre-t', false);
       if (tok !== this.mov) return false;
       this.#clase('camina', false);
     }
     return true;
   }
 
-  // ---------- Juegos (cuando nadie le habla) ----------
-  async #jugar(tok) {
+  // ---------- La vida en la casa (cuando nadie le habla) ----------
+  async #vivir(tok) {
     const sigue = () => tok === this.mov && this.destino === 'juego';
     const pausa = async (ms) => (await esperar(ms), sigue());
-    const RUTINAS = [
-      async () => {
-        // Le lanza el balón al perrito, que va y lo trae.
-        this.#clase('lanza', true);
-        this.cara.expresar('feliz', 3500);
-        if (!(await pausa(600))) return;
-        this.#mueve('balon', 1000, 690, 1, 1.2);
-        this.el('perro').classList.add('corre');
-        this.#mueve('perro', 1040, 680, 1, 1.2);
-        if (!(await pausa(1500))) return;
-        this.#mueve('balon', this.pos.x + 120, 690, 1, 1.4);
-        this.#mueve('perro', this.pos.x + 180, 670, 1, 1.4);
-        if (!(await pausa(1600))) return;
-        this.el('perro').classList.remove('corre');
-        this.#clase('lanza', false);
-      },
-      async () => {
-        // Tira al aro; a veces encesta y celebra con confeti.
-        if (!(await this.#caminar(200, tok))) return;
-        this.#mueve('balon', 240, 420, 1, 1.2);
-        this.#clase('tira', true);
-        if (!(await pausa(1400))) return;
-        const encesta = Math.random() < 0.6;
-        this.#mueve('balon', encesta ? 135 : 220, encesta ? 260 : 240, 1, 0.7);
-        if (!(await pausa(800))) return;
-        this.#mueve('balon', 140 + (encesta ? 0 : 200), 690, 1, 0.8);
-        this.#clase('tira', false);
-        if (encesta) {
+    const J = (x) => X('juegos', x);
+    const S = (x) => X('sala', x);
+    const A = (x) => X('afuera', x);
+    const RUTINAS = {
+      juegos: [
+        async () => {
+          // Le lanza el balón al perrito, que va y lo trae.
+          this.#clase('lanza', true);
+          this.cara.expresar('feliz', 3500);
+          if (!(await pausa(600))) return;
+          this.#mueve('balon', J(1000), 690, 1, 1.1);
+          this.#mascota('perro', J(1040), 680, { dur: 1.1, corre: true });
+          if (!(await pausa(1500))) return;
+          this.#mueve('balon', this.pos.x + 120, 690, 1, 1.4);
+          this.#mascota('perro', this.pos.x + 190, 670, { dur: 1.4, corre: true });
+          if (!(await pausa(1600))) return;
+          this.#clase('lanza', false);
+          this.#mimos('perro', 2200);
+          this.cara.expresar('risa', 1600);
+          await pausa(2200);
+        },
+        async () => {
+          // Tira al aro; a veces encesta y celebra con confeti.
+          if (!(await this.#caminar(J(200), tok))) return;
+          this.#mueve('balon', J(240), 420, 1, 1.2);
+          this.#clase('tira', true);
+          if (!(await pausa(1400))) return;
+          const encesta = Math.random() < 0.6;
+          this.#mueve('balon', J(encesta ? 135 : 220), encesta ? 260 : 240, 1, 0.7);
+          if (!(await pausa(800))) return;
+          this.#mueve('balon', J(140 + (encesta ? 0 : 200)), 690, 1, 0.8);
+          this.#clase('tira', false);
+          if (encesta) {
+            this.#clase('celebra', true);
+            this.#confeti();
+            this.cara.expresar('risa', 1800);
+            this.#mascota('perro', J(330), 670, { salta: 1600 });
+          } else this.cara.expresar('confundido', 1500);
+          if (!(await pausa(1900))) return;
+          this.#clase('celebra', false);
+          await this.#caminar(J(520), tok);
+        },
+        async () => {
+          // Mira jugar al gatico con su ovillo y se ríe.
+          this.#mascota('gato', J(330), 660, {});
+          if (!(await pausa(700))) return;
+          this.el('gato').classList.add('gato-juega');
+          this.#mueve('ovillo', J(460), 690, 1, 1.6);
+          this.cara.mirarHacia(-0.8, 0.6, 3500);
+          if (!(await pausa(1800))) return;
+          this.#mueve('ovillo', J(400), 690, 1, 1.6);
+          this.cara.expresar('risa', 1500);
+          this.#flash('brinco', 1000);
+          if (!(await pausa(2000))) return;
+          this.el('gato').classList.remove('gato-juega');
+        },
+        async () => {
+          // Se pone los audífonos y baila (el perrito brinca con él).
+          this.audifonos(4200);
           this.#clase('celebra', true);
-          this.#confeti();
-          this.cara.expresar('risa', 1800);
-        } else this.cara.expresar('confundido', 1500);
-        if (!(await pausa(1900))) return;
-        this.#clase('celebra', false);
-        await this.#caminar(520, tok);
-      },
-      async () => {
-        // Mira jugar al gatico con su ovillo y se ríe.
-        this.el('gato').classList.add('gato-juega');
-        this.#mueve('ovillo', 460, 690, 1, 1.6);
-        this.cara.mirarHacia(-0.8, 0.6, 3500);
-        if (!(await pausa(1800))) return;
-        this.#mueve('ovillo', 400, 690, 1, 1.6);
-        this.cara.expresar('risa', 1500);
-        this.#flash('brinco', 1000);
-        if (!(await pausa(2000))) return;
-        this.el('gato').classList.remove('gato-juega');
-      },
-      async () => {
-        // Se pone los audífonos y baila.
-        this.audifonos(4200);
-        this.#clase('celebra', true);
-        this.cara.expresar('feliz', 4000);
-        if (!(await pausa(4000))) return;
-        this.#clase('celebra', false);
-      },
-      async () => {
-        // Va a ver la tele un rato.
-        if (!(await this.#caminar(830, tok))) return;
-        this.cara.mirarHacia(0.9, -0.1, 4000);
-        this.cara.expresar('feliz', 4000);
-        if (!(await pausa(4500))) return;
-        await this.#caminar(520, tok);
-      },
-      async () => {
-        // Te saluda.
-        this.#clase('saluda', true);
-        this.cara.expresar('feliz', 2200);
-        if (!(await pausa(2200))) return;
-        this.#clase('saluda', false);
-      },
-    ];
-    let previa = -1;
+          this.cara.expresar('feliz', 4000);
+          this.#mascota('perro', this.pos.x + 220, 660, { salta: 3600 });
+          if (!(await pausa(4000))) return;
+          this.#clase('celebra', false);
+        },
+        async () => {
+          // Te saluda.
+          this.#clase('saluda', true);
+          this.cara.expresar('feliz', 2200);
+          if (!(await pausa(2200))) return;
+          this.#clase('saluda', false);
+        },
+      ],
+      sala: [
+        async () => {
+          // Se sienta en el sofá a ver tele; el gatico se le sube al lado y se duerme.
+          if (!(await this.#sentarSofa(tok))) return;
+          this.cara.mirarHacia(0.9, -0.1, 7000);
+          this.cara.expresar('feliz', 3000);
+          this.#mascota('gato', S(790), 444, { s: 0.85, duerme: true, despues: 800 });
+          this.#mascota('perro', S(240), 660, { echado: true, duerme: true });
+          if (!(await pausa(8000))) return;
+          this.cara.expresar('risa', 1500);
+          await pausa(3000);
+        },
+        async () => {
+          // Lee un libro en el sofá.
+          if (!(await this.#sentarSofa(tok))) return;
+          this.#clase('lee', true);
+          this.#mascota('perro', S(240), 660, { echado: true });
+          if (!(await pausa(8000))) return;
+          this.#clase('lee', false);
+          await pausa(800);
+        },
+        async () => {
+          // Le hace mimos al perrito.
+          if (!(await this.#caminar(S(460), tok))) return;
+          this.#mascota('perro', S(600), 670, {});
+          if (!(await pausa(900))) return;
+          this.#clase('acaricia', true);
+          this.#mimos('perro', 3200);
+          this.cara.expresar('feliz', 3200);
+          if (!(await pausa(3200))) return;
+          this.#clase('acaricia', false);
+        },
+      ],
+      afuera: [
+        async () => {
+          // Se monta en el columpio.
+          if (!(await this.#caminar(A(330), tok))) return;
+          this.#mueve('troco', A(330), 449, T, 0.5);
+          if (!(await pausa(550))) return;
+          this.#clase('columpia', true);
+          this.cara.expresar('feliz', 6000);
+          this.#mascota('perro', A(560), 670, { salta: 2400 });
+          if (!(await pausa(9000))) return;
+          this.#clase('columpia', false);
+          await this.#caminar(A(640), tok);
+        },
+        async () => {
+          // Persigue mariposas con el perrito (de noche mira las estrellas).
+          if (this.#esNoche()) {
+            this.#clase('mira-arriba', true);
+            this.cara.mirarHacia(0, -1, 7000);
+            this.cara.expresar('feliz', 7000);
+            this.#mascota('perro', this.pos.x + 200, 670, { echado: true });
+            if (!(await pausa(7500))) return;
+            this.#clase('mira-arriba', false);
+            return;
+          }
+          this.#clase('mira-arriba', true);
+          this.cara.mirarHacia(0.4, -0.8, 3000);
+          this.#mascota('perro', A(880), 660, { corre: true, salta: 1500 });
+          if (!(await pausa(1800))) return;
+          this.#mascota('perro', A(560), 680, { corre: true, salta: 1500 });
+          this.cara.expresar('risa', 2000);
+          if (!(await pausa(2200))) return;
+          this.#clase('mira-arriba', false);
+        },
+        async () => {
+          // Lleva al perrito a su casita y lo despide.
+          this.#mascota('perro', A(1100), 690, { echado: true, despues: 400 });
+          if (!(await this.#caminar(A(880), tok))) return;
+          this.#clase('saluda', true);
+          this.cara.expresar('feliz', 2400);
+          if (!(await pausa(2400))) return;
+          this.#clase('saluda', false);
+        },
+      ],
+    };
+    let previa = null;
+    let enZona = 0;
     while (sigue()) {
-      if (!(await pausa(3000 + Math.random() * 4000))) break;
+      if (!(await pausa(2500 + Math.random() * 3500))) break;
       if (document.hidden) continue;
-      let i;
-      do i = Math.floor(Math.random() * RUTINAS.length);
-      while (i === previa);
-      previa = i;
-      await RUTINAS[i]();
+      // Cada 2–4 ratos se va a otra parte de la casa (de noche no sale a jugar, pero sí a ver estrellas).
+      if (++enZona > 2 + Math.floor(Math.random() * 3)) {
+        enZona = 0;
+        const opciones = (this.#esNoche() ? ['sala', 'sala', 'afuera'] : ['juegos', 'sala', 'afuera']).filter((z) => z !== this.zonaJuego);
+        this.zonaJuego = azar(opciones);
+        if (!(await this.#irAZona(this.zonaJuego, tok))) break;
+        continue;
+      }
+      const lista = RUTINAS[this.zonaJuego];
+      let r;
+      do r = azar(lista);
+      while (lista.length > 1 && r === previa);
+      previa = r;
+      await r();
     }
-    ['lanza', 'tira', 'celebra', 'saluda'].forEach((c) => this.#clase(c, false));
-    this.el('perro').classList.remove('corre');
-    this.el('gato').classList.remove('gato-juega');
+    ['lanza', 'tira', 'celebra', 'saluda', 'sofa', 'lee', 'columpia', 'acaricia', 'mira-arriba'].forEach((c) => this.#clase(c, false));
+    for (const p of ['perro', 'gato']) this.el(p).classList.remove('corre', 'gato-juega', 'salta-p', 'mimos');
+  }
+
+  async #sentarSofa(tok) {
+    if (this.clases.has('sofa')) return true;
+    if (!(await this.#caminar(X('sala', 600), tok))) return false;
+    this.#mueve('troco', X('sala', 600), 420, T, 0.5);
+    this.#clase('sofa', true);
+    this.#camara(X('sala', 640), 440, 1.25, false, 1.2);
+    await esperar(550);
+    return tok === this.mov;
+  }
+
+  // ---------- Mascotas: caminan (patitas), se voltean hacia donde van, se echan y duermen ----------
+  #mascota(id, x, y, { s = 1, dur, corre = false, echado = false, duerme = false, salta = 0, despues = 0 } = {}) {
+    const ir = () => {
+      const el = this.el(id);
+      const de = this.pp[id] || { x, y };
+      const dx = Math.hypot(x - de.x, y - de.y);
+      const t = dur ?? Math.min(4.5, Math.max(0.4, dx / (corre ? 700 : id === 'perro' ? 430 : 340)));
+      el.classList.remove('echado', 'duerme-p', 'gato-duerme', 'gato-juega');
+      if (Math.abs(x - de.x) > 6) el.classList.toggle('mira-der', x > de.x);
+      if (dx > 6) {
+        el.classList.add('camina-p');
+        el.classList.toggle('corre', corre && id === 'perro');
+      }
+      el.style.setProperty('--pease', 'cubic-bezier(.4,.1,.5,1)');
+      this.#mueve(id, x, y, s, t);
+      clearTimeout(this['_p' + id]);
+      this['_p' + id] = setTimeout(() => {
+        el.classList.remove('camina-p', 'corre');
+        if (echado) el.classList.add('echado');
+        if (duerme) el.classList.add(id === 'gato' ? 'gato-duerme' : 'duerme-p');
+        if (salta) {
+          el.classList.add('salta-p');
+          setTimeout(() => el.classList.remove('salta-p'), salta);
+        }
+      }, t * 1000);
+    };
+    clearTimeout(this['_d' + id]);
+    if (despues) this['_d' + id] = setTimeout(ir, despues);
+    else ir();
+  }
+
+  #mimos(id, ms) {
+    const el = this.el(id);
+    el.classList.add('mimos');
+    clearTimeout(this['_m' + id]);
+    this['_m' + id] = setTimeout(() => el.classList.remove('mimos'), ms);
   }
 
   // ---------- Utilidades ----------
@@ -358,28 +516,38 @@ export class Casa {
     this._conf = setTimeout(() => this.capaConfeti.classList.remove('celebra'), 3200);
   }
 
-  #mueve(id, x, y, s = 1, dur = 1.6, r = 0) {
+  #mueve(id, x, y, s = 1, dur = 1.6, r = 0, ease = '') {
     const el = this.el(id);
     el.style.setProperty(id === 'troco' ? '--dur' : '--pdur', dur + 's');
+    if (id === 'troco') el.style.transitionTimingFunction = ease || '';
     el.style.transform = `translate(${x}px,${y}px) scale(${s}) rotate(${r}deg)`;
     if (id === 'troco') this.pos = { x, y, s, r };
+    else this.pp[id] = { x, y };
   }
 
-  // Pone el punto (cx, cy) del mundo en el centro de la pantalla, con zoom.
-  #camara(cx, cy, z, ya = false) {
+  // Pone el punto (cx, cy) del mundo en el centro de la pantalla, con zoom. dur: lo que tarda (igual que Troco al caminar).
+  #camara(cx, cy, z, ya = false, dur = 1.6, ease = 'cubic-bezier(.45,0,.3,1)') {
+    const antes = this.zoom.cx;
     this.zoom = { cx, cy, z };
     const vw = innerWidth || 1280;
     const vh = innerHeight || 800;
     const s = Math.max(vw / 1280, vh / 800) * z;
     let tx = vw / 2 - cx * s;
     let ty = vh / 2 - cy * s;
-    tx = Math.min(0, Math.max(vw - 3 * W * s, tx));
+    tx = Math.min(0, Math.max(vw - ANCHO * s, tx));
     ty = Math.min(0, Math.max(vh - 800 * s, ty));
+    // Solo se animan las zonas que se ven (o por las que pasa la cámara): menos trabajo, sin lag.
+    const lo = Math.min(antes, cx) - W;
+    const hi = Math.max(antes, cx) + W;
+    this.zonasEl.forEach((g, i) => g.classList.toggle('activa', i * W < hi && (i + 1) * W > lo));
+    clearTimeout(this._zonas);
+    this._zonas = setTimeout(() => this.zonasEl.forEach((g, i) => g.classList.toggle('activa', i * W < cx + W * 0.75 && (i + 1) * W > cx - W * 0.75)), (ya ? 0 : dur * 1000) + 100);
     if (ya) this.svg.style.transition = 'none';
     else {
+      this.svg.style.transition = `transform ${dur}s ${ease}`;
       this.svg.classList.add('moviendo');
       clearTimeout(this._mov);
-      this._mov = setTimeout(() => this.svg.classList.remove('moviendo'), 2500);
+      this._mov = setTimeout(() => this.svg.classList.remove('moviendo'), dur * 1000 + 100);
     }
     this.svg.style.transform = `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${s.toFixed(4)})`;
     if (ya) {
