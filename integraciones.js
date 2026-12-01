@@ -1,7 +1,6 @@
 // Conexiones con otros servicios: Telegram (avisos al celular), Notion, Google (Gmail, Calendar, Drive).
 // Las claves y tokens se guardan solo en la tablet.
 import { esApp } from './nativo.js';
-import { crearTuya } from './tuya.js';
 
 const N = window.TrocoNativo;
 const leer = (k) => {
@@ -290,24 +289,3 @@ export const google = {
   },
 };
 
-// ===================== Casa inteligente (Tuya / Smart Life) =====================
-// Las llaves llegan una vez desde el Mac (⚙ no hace falta) y quedan solo en la tablet.
-let tuya = null;
-export const casa = {
-  config: () => leer('troco.tuya'),
-  configurado: () => !!(casa.config().id && casa.config().secreto),
-  guardar(c) {
-    escribir('troco.tuya', { id: c.id, secreto: c.secreto, url: c.url || 'https://openapi.tuyaus.com' });
-    tuya = null;
-  },
-  cliente() {
-    if (!casa.configurado()) throw new Error('La casa inteligente no está conectada todavía.');
-    if (!esApp || !N?.http) throw new Error('Controlar la casa necesita la app de Android de Troco.');
-    tuya ||= crearTuya(casa.config(), async (metodo, url, encabezados, cuerpo) => {
-      const id = 'h' + ++n;
-      N.http(id, metodo, url, JSON.stringify(encabezados), cuerpo || '');
-      return JSON.parse(await esperar(id, 15000));
-    });
-    return tuya;
-  },
-};

@@ -48,6 +48,9 @@ check('vigilante: no repite correos ya avisados', (await pedir('GET', '/avisos')
 check('vigilante: la tablet pide solo los nuevos', (await pedir('GET', '/avisos?desde=' + av.ultimo)).j.avisos.length === 0);
 const off = (await pedir('POST', '/vigilante', { activo: false, cada_min: 30 })).j;
 check('vigilante: se apaga y cambia el intervalo', off.activo === false && off.cada_min === 30, JSON.stringify(off));
+const cs = (await pedir('POST', '/casa', { accion: 'prender', dispositivo: 'estudio' })).j;
+check('casa: sin llaves en el Mac responde claro (no se cae)', cs.ok === false && /no está configurada/.test(cs.error), JSON.stringify(cs));
+check('casa: sin código no se controla', (await pedir('POST', '/casa', { accion: 'apagar' }, '000000')).status === 401);
 const c = (await pedir('POST', '/tareas', { texto: 'algo lento' })).j.id;
 await new Promise((x) => setTimeout(x, 400));
 await pedir('POST', `/tareas/${c}/cancelar`);

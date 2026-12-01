@@ -477,6 +477,40 @@ function siguiente() {
   }
 }
 
+// ---------- Casa inteligente (Tuya) ----------
+let tuya = null;
+async function accionCasa({ accion = 'estado', dispositivo = '' } = {}) {
+  try {
+    const f = join(CARPETA, 'tuya.json');
+    if (!existsSync(f)) return { ok: false, error: 'La casa inteligente no está configurada en el Mac.' };
+    if (!tuya) {
+      const { crearTuya } = await import(join(AQUI, '..', 'tuya.js'));
+      tuya = crearTuya(JSON.parse(readFileSync(f, 'utf8')), async (m, u, h, b) => {
+        const r = await fetch(u, { method: m, headers: h, body: b || undefined, signal: AbortSignal.timeout(12000) });
+        return { status: r.status, body: await r.text() };
+      });
+    }
+    if (accion === 'lista') {
+      const l = await tuya.dispositivos(true);
+      return { ok: true, aparatos: l.map((d) => `${d.nombre}: ${d.en_linea ? (d.prendido ? 'prendido' : 'apagado') : 'sin conexión'}`) };
+    }
+    const d = await tuya.buscar(dispositivo);
+    if (!d) return { ok: false, error: `No encontré "${dispositivo}". Tengo: ${(await tuya.dispositivos()).map((x) => x.nombre).join(', ')}.` };
+    if (!d.en_linea) return { ok: false, error: `${d.nombre} está sin conexión (¿desenchufado o sin Wi-Fi?).` };
+    if (accion === 'prender' || accion === 'apagar') {
+      await tuya.prender(d.id, accion === 'prender', d.codigo);
+      console.log(`💡 ${dispositivo || d.nombre} → ${accion}`);
+      return { ok: true, aparato: d.nombre, prendido: accion === 'prender' };
+    }
+    const est = await tuya.estado(d.id);
+    const v = (c) => est.find((s) => s.code === c)?.value;
+    const w = v('cur_power');
+    return { ok: true, aparato: d.nombre, prendido: !!v(d.codigo), consumo: w != null ? `${(w / 10).toFixed(1)} W` : undefined };
+  } catch (e) {
+    return { ok: false, error: 'No pude hablar con Smart Life: ' + e.message };
+  }
+}
+
 // ---------- HTTP ----------
 const json = (res, status, obj) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -585,11 +619,8 @@ const servidor = createServer(async (req, res) => {
       const { vistos, ...v } = vigilante();
       return json(res, 200, { ...v, revisando: revisando || null });
     }
-    // Llaves de la casa inteligente (Tuya): la tablet las pide una vez y las guarda (solo con el código del Mac).
-    if (req.method === 'GET' && url.pathname === '/casa') {
-      const f = join(CARPETA, 'tuya.json');
-      return existsSync(f) ? json(res, 200, JSON.parse(readFileSync(f, 'utf8'))) : json(res, 404, { error: 'La casa inteligente no está configurada en el Mac' });
-    }
+    // Casa inteligente (Tuya / Smart Life): la tablet pide y el Mac habla con la nube (la llave no sale del Mac).
+    if (req.method === 'POST' && url.pathname === '/casa') return json(res, 200, await accionCasa(await cuerpo(req)));
     if (req.method === 'GET' && url.pathname === '/memoria') return json(res, 200, memoria());
     return json(res, 404, { error: 'No existe' });
   } catch (e) {
