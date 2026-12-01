@@ -175,6 +175,7 @@ export const mac = {
 
   // Vigilante de Gmail (corre en la Mac): leer o cambiar { activo, cada_min, desde, hasta, ya }.
   vigilante: (cambios) => (cambios ? pedir('POST', '/vigilante', cambios) : pedir('POST', '/vigilante', {})),
+  casa: () => pedir('GET', '/casa', null, 8000),
   alCorreo: null, // la app avisa con voz cada correo importante
   async revisarAvisos() {
     const guardado = localStorage.getItem('troco.mac.aviso');

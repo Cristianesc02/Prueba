@@ -12,7 +12,7 @@ import * as agenda from './agenda.js';
 import * as ambiente from './ambiente.js';
 import { trabajo, clave as claveTicket, corregirMaia } from './trabajo.js';
 import { mac } from './mac.js';
-import { telegram, notion, google } from './integraciones.js';
+import { telegram, notion, google, casa } from './integraciones.js';
 import { MODELOS_CLAUDE, probarClaude, pedirClaude } from './claude.js';
 import { spotify, REDIRECCION as SPOTIFY_REDIRECCION } from './spotify.js';
 import { chat } from './chat.js';
@@ -265,6 +265,12 @@ async function atajo(texto) {
   const listo = (decir, accion) => ({ decir, accion });
   const deTrabajo = atajoTrabajo(t, texto);
   if (deTrabajo) return deTrabajo;
+  const enCasa = t.match(/^(prende|prendeme|enciende|enciendeme|apaga|apagame)( el| la| los| las)? (estudio|enchufe|luz|lampara|lamp)( del estudio)?$/);
+  if (enCasa && casa.configurado()) {
+    const si = /^(prend|enciend)/.test(enCasa[1]);
+    const r = await app.casa({ accion: si ? 'prender' : 'apagar', dispositivo: enCasa[3] === 'estudio' || enCasa[4] ? 'estudio' : enCasa[3] }).catch((e) => ({ ok: false, error: e.message }));
+    return listo(r.ok ? (si ? 'Listo, prendido.' : 'Listo, apagado.') : r.error, 'casa');
+  }
   if (/^(pausa|pausala|para la musica|deten la musica|pausa la musica|quita la musica)$/.test(t)) return app.musica({ accion: 'pausar' }), listo('Listo.', 'musica');
   if (/(siguiente cancion|la siguiente|pasa la cancion|cambia la cancion|otra cancion)/.test(t)) return app.musica({ accion: 'siguiente' }), listo('Va la siguiente.', 'musica');
   if (/(cancion anterior|la anterior)$/.test(t)) return app.musica({ accion: 'anterior' }), listo('Va la anterior.', 'musica');
@@ -556,6 +562,30 @@ const app = {
         : '<p class="p-vacio">No tienes correos sin leer. 🎉</p>',
     );
     return { ok: true, ...r, nota: 'Ya se ven en pantalla. Resume en voz lo importante; no leas todo.' };
+  },
+  // ---------- Casa inteligente (Tuya / Smart Life) ----------
+  async casa({ accion = 'estado', dispositivo = '' } = {}) {
+    if (!casa.configurado()) await traerCasa();
+    if (!casa.configurado()) return { ok: false, error: 'La casa inteligente no está conectada (las llaves viven en la Mac y no respondió).' };
+    const t = casa.cliente();
+    if (accion === 'lista') {
+      const l = await t.dispositivos(true);
+      return { ok: true, aparatos: l.map((d) => `${d.nombre}: ${d.en_linea ? (d.prendido ? 'prendido' : 'apagado') : 'sin conexión'}`) };
+    }
+    const d = await t.buscar(dispositivo);
+    if (!d) return { ok: false, error: `No encontré "${dispositivo}". Tengo: ${(await t.dispositivos()).map((x) => x.nombre).join(', ')}.` };
+    if (!d.en_linea) return { ok: false, error: `${d.nombre} está sin conexión (¿desenchufado o sin Wi-Fi?).` };
+    if (accion === 'estado') {
+      const est = await t.estado(d.id);
+      const v = (c) => est.find((s) => s.code === c)?.value;
+      const w = v('cur_power');
+      return { ok: true, aparato: d.nombre, prendido: !!v(d.codigo), consumo: w != null ? `${(w / 10).toFixed(1)} W` : undefined };
+    }
+    const si = accion === 'prender';
+    await t.prender(d.id, si, d.codigo);
+    w.tarjetaVuela('casa', `${dispositivo || 'Estudio'} ${si ? 'prendido' : 'apagado'}`, si ? '💡 Encendido' : '🌙 Apagado');
+    cara.reaccionar('asentir');
+    return { ok: true, aparato: d.nombre, prendido: si };
   },
   async vigilanteCorreo({ activo, cada_minutos, desde, hasta, revisar_ya } = {}) {
     if (!mac.configurado()) return { ok: false, error: 'El vigilante de correos corre en la Mac y no está conectada.' };
@@ -1537,6 +1567,14 @@ function pintarMusica() {
   est.innerHTML = `${N.permisoVolver?.() ? '✅' : '❌'} Volver a Troco después de Spotify`;
 }
 mac.alAviso = (t) => toast(t, 9000);
+// Llaves de la casa inteligente: las trae de la Mac una sola vez.
+async function traerCasa() {
+  if (casa.configurado() || !mac.configurado()) return;
+  try {
+    casa.guardar(await mac.casa());
+  } catch {}
+}
+setTimeout(traerCasa, 8000);
 // Correo importante que vio el vigilante en la Mac: se dice tal cual, se muestra y, si trae fecha, queda de recordatorio.
 mac.alCorreo = (a) => {
   w.alarma('📧 ' + a.de, a.asunto);

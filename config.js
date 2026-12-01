@@ -61,6 +61,7 @@ export const DEFAULTS = {
     notion: 'on',
     gmail: 'on',
     vigilante_correo: 'on',
+    casa: 'on',
     calendario: 'on',
     crear_evento: 'on',
     respaldo_drive: 'on',

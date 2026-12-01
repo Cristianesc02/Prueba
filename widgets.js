@@ -54,6 +54,7 @@ const ESTILO = {
   timer: { icono: '⏱', titulo: 'Temporizador', destino: '#relojes' },
   recordatorio: { icono: '🔔', titulo: 'Recordatorio', destino: '#ins-recordatorios' },
   tarea: { icono: '✅', titulo: 'Tarea agregada', destino: '#ins-tareas' },
+  casa: { icono: '💡', titulo: 'Casa' },
   hecha: { icono: '🎉', titulo: 'Tarea hecha', destino: '#ins-tareas' },
   trabajo: { icono: '⏱', titulo: 'Midiendo tiempo', destino: '#trabajo' },
   telegram: { icono: '📨', titulo: 'Enviado a Telegram', destino: null },

@@ -123,6 +123,19 @@ export const DECLARACIONES = {
     description: 'Revisa los correos no leídos de Gmail (remitente, asunto y un resumen). Solo lectura.',
     parameters: { type: 'OBJECT', properties: { cantidad: { type: 'INTEGER', description: 'Cuántos (por defecto 5).' } } },
   },
+  casa: {
+    description:
+      'Casa inteligente (enchufes y luces de Smart Life): prender, apagar, ver si están prendidos o cuánto consumen. ' +
+      'El enchufe del estudio se llama "estudio". Úsalo para "prende el estudio", "apaga la luz del estudio", "¿está prendido el estudio?", "qué aparatos tengo".',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        accion: S('Qué hacer.', { enum: ['prender', 'apagar', 'estado', 'lista'] }),
+        dispositivo: S('Nombre o lugar del aparato ("estudio"). Vacío si solo hay uno.'),
+      },
+      required: ['accion'],
+    },
+  },
   vigilante_correo: {
     description:
       'El vigilante de Gmail (en la Mac): revisa solo el correo cada rato y avisa por voz SOLO lo importante (pedidos, códigos de entrega, citas, ' +
@@ -256,6 +269,7 @@ const GRUPOS = [
   [/quien|que es|busca|investiga|informacion|noticia|internet|web|google|precio|resultado/, ['buscar_web', 'buscar_info']],
   [/telegram|celular|mandame|enviame|manda/, ['enviar_telegram']],
   [/notion/, ['notion']],
+  [/prende|prendas|enciende|apaga|apagues|enchufe|estudio|luz|luces|aparato|casa|consum/, ['casa', 'recordatorio']],
   [/correo|gmail|email|mail|vigila|llego algo|llegue algo/, ['gmail', 'vigilante_correo']],
   [/calendario|agenda|evento|reunion|cita|agend/, ['calendario', 'crear_evento']],
   [/drive|copia|respaldo/, ['respaldo_drive']],
@@ -317,6 +331,7 @@ export function crearAcciones(permisos, app) {
     notion: ({ texto, tipo }) => app.guardarEnNotion(texto, tipo),
     gmail: ({ cantidad }) => app.gmail(cantidad),
     vigilante_correo: (args) => app.vigilanteCorreo(args),
+    casa: (args) => app.casa(args),
     calendario: ({ dias }) => app.calendario(dias),
     crear_evento: (args) => app.crearEvento(args),
     respaldo_drive: () => app.respaldoDrive(),

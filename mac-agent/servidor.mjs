@@ -585,6 +585,11 @@ const servidor = createServer(async (req, res) => {
       const { vistos, ...v } = vigilante();
       return json(res, 200, { ...v, revisando: revisando || null });
     }
+    // Llaves de la casa inteligente (Tuya): la tablet las pide una vez y las guarda (solo con el código del Mac).
+    if (req.method === 'GET' && url.pathname === '/casa') {
+      const f = join(CARPETA, 'tuya.json');
+      return existsSync(f) ? json(res, 200, JSON.parse(readFileSync(f, 'utf8'))) : json(res, 404, { error: 'La casa inteligente no está configurada en el Mac' });
+    }
     if (req.method === 'GET' && url.pathname === '/memoria') return json(res, 200, memoria());
     return json(res, 404, { error: 'No existe' });
   } catch (e) {
