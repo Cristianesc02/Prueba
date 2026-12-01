@@ -251,7 +251,9 @@ const recortar = (x, n) => {
 };
 export function pulir(r) {
   const frases = String(r.decir || '').replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [''];
-  r.decir = recortar(frases.slice(0, 2).join(' ').trim(), 240) || 'Listo.';
+  // Dos frases si caben en ~240 letras; si no, solo la primera (nunca se corta a media frase si se puede evitar).
+  const dos = frases.slice(0, 2).join(' ').trim();
+  r.decir = recortar(dos.length <= 240 ? dos : frases[0].trim(), 240) || 'Listo.';
   if (Array.isArray(r.acciones)) {
     r.acciones = r.acciones
       .filter((a) => a?.hacer)

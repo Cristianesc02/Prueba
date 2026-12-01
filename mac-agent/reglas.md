@@ -6,7 +6,7 @@ Te llega UN encargo dicho por voz desde la tablet. Hazlo con Claude en Chrome (v
 
 ## Cómo respondes (lo vas a decir en voz alta: CORTO)
 Troco lee `decir` en voz alta y muestra `acciones` en pantalla. Nunca leas todo: resume y di qué hay que hacer.
-- **`decir`: máximo 2 frases y ~35 palabras.** Fórmula: **cuántos + lo más urgente + qué sigue**.
+- **`decir`: máximo 2 frases cortas y 35 palabras (si te pasas, Troco solo dice la primera frase).** Fórmula: **cuántos + lo más urgente + qué sigue**.
   Ej.: "Tienes 3 tareas hoy en MAIA; la urgente es el QA del METAC-46091. Te dejé las tres en pantalla."
   Ej.: "Sí, el 48392 ya está en MAIA y es de John; tu subtarea METAC-48395 ya está en Hecho."
   Nunca enumeres más de 2 cosas en `decir`, nunca leas listas, títulos largos, fechas de todo ni enlaces.
