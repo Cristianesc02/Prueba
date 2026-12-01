@@ -71,13 +71,23 @@ export const mac = {
   // Busca el Mac en la Wi-Fi y devuelve "ip:puerto": primero donde ya se sabe que está (o la dirección escrita),
   // luego Bonjour o barriendo la red.
   async buscar(dirs = []) {
-    for (const d of [...dirs, leer().direccion, MAC_DE_CASA].filter(Boolean)) {
+    const fallas = [];
+    for (const d of [...new Set([...dirs, leer().direccion, MAC_DE_CASA].filter(Boolean))]) {
+      const dir = d.includes(':') ? d : d + ':7777';
       try {
-        const r = await pedir('GET', '/hola', null, 4000, d.includes(':') ? d : d + ':7777');
-        if (r.troco) return d.includes(':') ? d : d + ':7777';
-      } catch {}
+        const r = await pedir('GET', '/hola', null, 5000, dir);
+        if (r.troco) return dir;
+        fallas.push(`${dir}: no es Troco`);
+      } catch (e) {
+        fallas.push(`${dir}: ${e.message.replace(/^No pude hablar con el Mac /, '')}`);
+      }
     }
-    return mac.buscarEnRed();
+    try {
+      return await mac.buscarEnRed();
+    } catch (e) {
+      // Que se sepa qué pasó (firewall del Mac, otra Wi-Fi, Mac apagado…).
+      throw new Error(`${e.message}. Probé ${fallas.join(' · ')}`);
+    }
   },
   buscarEnRed() {
     if (!N?.buscarMac) return Promise.reject(new Error('Buscar el Mac necesita la app de Troco versión 8.'));
