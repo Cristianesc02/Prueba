@@ -365,7 +365,7 @@ const app = {
     if (accion === 'reproducir' && que && tipo !== 'aleatorio') {
       encargarAlMac(`Pon en Spotify ${tipo ? `(${tipo}) ` : ''}"${que}".`);
       cara.audifonos(12000);
-      return { ok: true, nota: 'Se lo pasé al Mac; en un momento suena donde tengas Spotify.' };
+      return { ok: true, nota: 'Todavía no suena: la Mac la está buscando y avisa sola cuando suene. Di solo: "Va, ya la pongo."' };
     }
     try {
       const r = await mac.musica(accion, que);
