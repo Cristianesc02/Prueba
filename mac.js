@@ -173,6 +173,18 @@ export const mac = {
   // Música por la app de Spotify del Mac: suena (o se pausa, cambia, sube…) donde ya esté sonando.
   musica: (accion, que = '') => pedir('POST', '/musica', { accion, que }, 20000),
 
+  // Vigilante de Gmail (corre en la Mac): leer o cambiar { activo, cada_min, desde, hasta, ya }.
+  vigilante: (cambios) => (cambios ? pedir('POST', '/vigilante', cambios) : pedir('POST', '/vigilante', {})),
+  alCorreo: null, // la app avisa con voz cada correo importante
+  async revisarAvisos() {
+    const guardado = localStorage.getItem('troco.mac.aviso');
+    const r = await pedir('GET', `/avisos?desde=${guardado || 0}`, null, 8000);
+    localStorage.setItem('troco.mac.aviso', String(r.ultimo || 0));
+    // La primera vez solo se marca dónde va (no se repiten avisos viejos); y nada de avisos de hace más de 3 horas.
+    if (guardado == null) return;
+    for (const a of r.avisos || []) if (Date.now() - Date.parse(a.fecha) < 3 * 3600e3) mac.alCorreo?.(a);
+  },
+
   // "Olvídalo": corta todo lo que esté haciendo el Mac.
   async cancelarTodo() {
     const ids = [...mac.tareas.keys()];
@@ -197,4 +209,6 @@ if (N?.mac) {
   };
   setTimeout(revisar, 4000);
   setInterval(revisar, 120000);
+  // Avisos del vigilante de correos: cada minuto.
+  setInterval(() => mac.configurado() && mac.vivo !== false && mac.revisarAvisos().catch(() => {}), 60000);
 }

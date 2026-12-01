@@ -557,6 +557,24 @@ const app = {
     );
     return { ok: true, ...r, nota: 'Ya se ven en pantalla. Resume en voz lo importante; no leas todo.' };
   },
+  async vigilanteCorreo({ activo, cada_minutos, desde, hasta, revisar_ya } = {}) {
+    if (!mac.configurado()) return { ok: false, error: 'El vigilante de correos corre en la Mac y no está conectada.' };
+    const cambios = {};
+    if (typeof activo === 'boolean') cambios.activo = activo;
+    if (cada_minutos) cambios.cada_min = cada_minutos;
+    const hh = (h) => agenda.leerHora(h);
+    if (desde && hh(desde)) cambios.desde = hh(desde);
+    if (hasta && hh(hasta)) cambios.hasta = hh(hasta);
+    if (revisar_ya) cambios.ya = true;
+    const v = await mac.vigilante(cambios);
+    return {
+      ok: true,
+      activo: v.activo,
+      revisa: `cada ${v.cada_min} min, de ${v.desde} a ${v.hasta}`,
+      ultima_revision: v.ultimo ? agenda.cuando(v.ultimo) : 'todavía ninguna',
+      nota: revisar_ya ? 'La Mac está revisando ahora; si llega algo importante, aviso solo. Si no hay nada, no digo nada más.' : '',
+    };
+  },
   async calendario(dias = 1) {
     if (!google.conectado() && mac.configurado()) {
       encargarAlMac(`Abre Google Calendar en Chrome (calendar.google.com) y dime en voz, corto, mis eventos de ${dias > 1 ? `los próximos ${dias} días` : 'hoy'} con la hora. Solo lectura.`);
@@ -599,22 +617,44 @@ const app = {
     const texto = String(args.texto || '').trim();
     if (!texto) return { ok: false, error: 'Falta qué recordar.' };
     // "a las 8 de la mañana y a las 8 de la noche" → un recordatorio por hora.
+    // "cada hora de 8 am a 8 pm todos los días" → una alarma diaria por cada hora del horario (suenan aunque la app esté cerrada).
+    if (args.cada_minutos && (args.desde || args.hasta)) {
+      const ini = agenda.leerHora(args.desde || '08:00');
+      const finH = agenda.leerHora(args.hasta || '20:00');
+      const cada = Math.round(Number(args.cada_minutos));
+      if (!ini || !finH) return { ok: false, error: 'No entendí el horario; usa HH:MM.' };
+      if (!(cada >= 15)) return { ok: false, error: 'En un horario, repite cada 15 minutos o más.' };
+      const a = ini.split(':').reduce((x, y) => x * 60 + +y);
+      const b = finH.split(':').reduce((x, y) => x * 60 + +y);
+      const lista = [];
+      for (let m = a; m <= b && lista.length < 48; m += cada) lista.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+      if (!lista.length) return { ok: false, error: 'El horario no tiene horas: revisa desde y hasta.' };
+      const hechos = lista.map((h) => app.crearRecordatorio({ texto, dias: args.dias?.length ? args.dias : ['todos'], hora: h, silencioso: true }));
+      const malos = hechos.filter((r) => !r.ok);
+      if (malos.length) return { ok: false, error: malos[0].error };
+      const desc = `${agenda.describir({ dias: agenda.leerDias(args.dias?.length ? args.dias : ['todos']), hora: ini }).replace(/ a las .*/, '')}, cada ${cada >= 60 && cada % 60 === 0 ? (cada === 60 ? 'hora' : cada / 60 + ' horas') : cada + ' min'} de ${ini} a ${lista.at(-1)}`;
+      w.tarjetaVuela('recordatorio', texto.slice(0, 80), '🔁 ' + desc);
+      cara.reaccionar('asentir');
+      return { ok: true, alarmas: lista.length, repite: desc, primera: hechos.map((r) => r.fin).sort((x, y) => x - y).map(agenda.cuando)[0], con_app_cerrada: alarmas.disponible() };
+    }
     const horas = [].concat(args.horas || []).filter(Boolean);
     if (horas.length > 1 || (horas.length === 1 && !args.hora)) {
-      const hechos = horas.slice(0, 6).map((h) => app.crearRecordatorio({ ...args, horas: undefined, hora: h }));
+      const hechos = horas.slice(0, 24).map((h) => app.crearRecordatorio({ ...args, horas: undefined, hora: h }));
       const malos = hechos.filter((r) => !r.ok);
       return malos.length ? { ok: false, error: malos[0].error } : { ok: true, programados: hechos.map((r) => r.suena), repite: hechos[0].repite };
     }
     const r = agenda.calcular(args);
     if (r.error) return { ok: false, error: r.error };
-    const t = { id: 'a' + Date.now().toString(36), tipo: 'recordatorio', etiqueta: texto.slice(0, 80), inicio: Date.now(), fin: r.fin, repetir: r.repetir || null, cuando: agenda.cuando(r.fin) };
+    const t = { id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), tipo: 'recordatorio', etiqueta: texto.slice(0, 80), inicio: Date.now(), fin: r.fin, repetir: r.repetir || null, cuando: agenda.cuando(r.fin) };
     timers.lista.push(t);
     guardarTimers();
     alarmaSistema(t);
     w.pintarRelojes(timers.lista, app.cancelarTimer);
-    w.tarjetaVuela('recordatorio', t.etiqueta, r.repetir ? '🔁 ' + agenda.describir(r.repetir) : t.cuando);
-    cara.reaccionar('asentir');
-    return { ok: true, id: t.id, suena: t.cuando, repite: agenda.describir(r.repetir) || 'no', con_app_cerrada: alarmas.disponible() };
+    if (!args.silencioso) {
+      w.tarjetaVuela('recordatorio', t.etiqueta, r.repetir ? '🔁 ' + agenda.describir(r.repetir) : t.cuando);
+      cara.reaccionar('asentir');
+    }
+    return { ok: true, id: t.id, fin: t.fin, suena: t.cuando, repite: agenda.describir(r.repetir) || 'no', con_app_cerrada: alarmas.disponible() };
   },
   cancelarTimer(etiquetaOId) {
     const antes = timers.lista.length;
@@ -1497,6 +1537,19 @@ function pintarMusica() {
   est.innerHTML = `${N.permisoVolver?.() ? '✅' : '❌'} Volver a Troco después de Spotify`;
 }
 mac.alAviso = (t) => toast(t, 9000);
+// Correo importante que vio el vigilante en la Mac: se dice tal cual, se muestra y, si trae fecha, queda de recordatorio.
+mac.alCorreo = (a) => {
+  w.alarma('📧 ' + a.de, a.asunto);
+  cara.expresar('sorprendido', 2500);
+  if (telegram.configurado()) telegram.enviar(`📧 ${a.decir}`).catch(() => {});
+  let extra = '';
+  if (a.recordatorio) {
+    const ya = timers.lista.some((t) => t.etiqueta === a.recordatorio.texto.slice(0, 80));
+    const r = ya ? { ok: false } : app.crearRecordatorio({ texto: a.recordatorio.texto, fecha: a.recordatorio.fecha, hora: a.recordatorio.hora || '09:00' });
+    if (r.ok) extra = ` Te dejé un recordatorio para ${r.suena}.`;
+  }
+  hablarAhora(a.decir + extra);
+};
 
 // ---------- Chat (💬): historial de lo que hablan y de lo que hace la Mac; también se le puede escribir ----------
 function pintarChat() {

@@ -57,7 +57,8 @@ export const DECLARACIONES = {
       'Programa un recordatorio con alarma (suena aunque la app esté cerrada, en la app de Android). Usa UNA forma: ' +
       'en_minutos ("en 20 minutos"); hora y/o fecha ("mañana a las 3 pm" → fecha AAAA-MM-DD + hora "15:00"); ' +
       'dias + hora para repetir ("todos los lunes a las 9" → dias ["lunes"], hora "09:00"; también "todos", "entre semana", "fines de semana"); ' +
-      'cada_minutos para repetir cada X minutos.',
+      'cada_minutos para repetir cada X minutos; con desde/hasta suena solo en ese horario y se repite cada día ' +
+      '("cada hora de 8 am a 8 pm todos los días" → cada_minutos 60, desde "08:00", hasta "20:00", dias ["todos"]).',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -68,6 +69,8 @@ export const DECLARACIONES = {
         horas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Si son varias horas (ej. pastilla a las 8 am y 8 pm → ["08:00","20:00"]).' },
         dias: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Días para repetir: lunes, martes... o "todos", "entre semana", "fines de semana".' },
         cada_minutos: { type: 'INTEGER', description: 'Repetir cada X minutos (5 a 1440).' },
+        desde: S('Con cada_minutos: hora de inicio del horario, HH:MM (24 h).'),
+        hasta: S('Con cada_minutos: hora final del horario (incluida), HH:MM (24 h).'),
       },
       required: ['texto'],
     },
@@ -119,6 +122,22 @@ export const DECLARACIONES = {
   gmail: {
     description: 'Revisa los correos no leídos de Gmail (remitente, asunto y un resumen). Solo lectura.',
     parameters: { type: 'OBJECT', properties: { cantidad: { type: 'INTEGER', description: 'Cuántos (por defecto 5).' } } },
+  },
+  vigilante_correo: {
+    description:
+      'El vigilante de Gmail (en la Mac): revisa solo el correo cada rato y avisa por voz SOLO lo importante (pedidos, códigos de entrega, citas, ' +
+      'medicamentos, pagos, trabajo); ignora publicidad y spam. Úsalo para activarlo, apagarlo, cambiar cada cuánto o el horario, ' +
+      'revisar ya ("revisa si me llegó algo") o saber cómo está.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        activo: { type: 'BOOLEAN', description: 'true = activarlo, false = apagarlo. Omitir para no cambiarlo.' },
+        cada_minutos: { type: 'INTEGER', description: 'Cada cuántos minutos revisa (5 a 240).' },
+        desde: S('Hora en que empieza a revisar, HH:MM (24 h).'),
+        hasta: S('Hora en que deja de revisar, HH:MM (24 h).'),
+        revisar_ya: { type: 'BOOLEAN', description: 'true = que revise ahora mismo.' },
+      },
+    },
   },
   calendario: {
     description: 'Muestra los eventos de Google Calendar de hoy o de los próximos días.',
@@ -237,7 +256,7 @@ const GRUPOS = [
   [/quien|que es|busca|investiga|informacion|noticia|internet|web|google|precio|resultado/, ['buscar_web', 'buscar_info']],
   [/telegram|celular|mandame|enviame|manda/, ['enviar_telegram']],
   [/notion/, ['notion']],
-  [/correo|gmail|email|mail/, ['gmail']],
+  [/correo|gmail|email|mail|vigila|llego algo|llegue algo/, ['gmail', 'vigilante_correo']],
   [/calendario|agenda|evento|reunion|cita|agend/, ['calendario', 'crear_evento']],
   [/drive|copia|respaldo/, ['respaldo_drive']],
   [/hoja|sheet|excel|tabla|planilla|celda|fila/, ['google_sheets']],
@@ -297,6 +316,7 @@ export function crearAcciones(permisos, app) {
     enviar_telegram: ({ texto }) => app.enviarTelegram(texto),
     notion: ({ texto, tipo }) => app.guardarEnNotion(texto, tipo),
     gmail: ({ cantidad }) => app.gmail(cantidad),
+    vigilante_correo: (args) => app.vigilanteCorreo(args),
     calendario: ({ dias }) => app.calendario(dias),
     crear_evento: (args) => app.crearEvento(args),
     respaldo_drive: () => app.respaldoDrive(),

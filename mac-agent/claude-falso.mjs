@@ -12,7 +12,13 @@ mkdirSync(dir, { recursive: true });
 writeFileSync(dir + '/' + sesion + '.jsonl', '');
 setTimeout(() => {
   const ok = args.includes('stream-json') && args.includes('--verbose') && ['--chrome', '--permission-mode', '--json-schema', '--append-system-prompt-file'].every((f) => args.includes(f)) && args.includes('dontAsk');
-  const r = prompt.includes('muchas tareas')
+  const r = prompt.includes('REVISIÓN AUTOMÁTICA')
+    ? { correos: args.includes('sonnet') ? [
+        { de: 'Mercado Libre', asunto: 'Tu pedido llega hoy', hora: '9:10', importante: true, decir: 'Te llegó un correo de Mercado Libre: tu pedido llega hoy, ten a la mano el código de entrega.' },
+        { de: 'Falabella', asunto: '50% en todo', hora: '9:12', importante: false },
+        { de: 'Clínica', asunto: 'Cita de control', hora: '9:20', importante: true, decir: 'La clínica te confirmó la cita de control del viernes.', recordatorio: { texto: 'Cita de control', fecha: '2026-12-05', hora: '10:00' } },
+      ] : [{ de: 'SIN MODELO', asunto: 'x', importante: true, decir: 'falta --model' }] }
+    : prompt.includes('muchas tareas')
     ? { decir: 'Tienes nueve tareas. La primera es una. La segunda es otra. La tercera también. ' + 'bla '.repeat(80), acciones: Array.from({ length: 9 }, (_, i) => ({ ticket: 'METAC-' + i, hacer: 'Hacer la tarea número ' + i, como: 'paso '.repeat(60), prioridad: i ? 'media' : 'urgentísima' })) }
     : prompt.includes('correos')
     ? { decir: `gmail ${ri >= 0 ? 'retomado' : 'nuevo'} ${process.cwd().split('/').pop()} ${prompt.includes('Historial reciente') ? 'con-historial' : ''}` }

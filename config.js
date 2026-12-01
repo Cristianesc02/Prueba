@@ -60,6 +60,7 @@ export const DEFAULTS = {
     enviar_telegram: 'on',
     notion: 'on',
     gmail: 'on',
+    vigilante_correo: 'on',
     calendario: 'on',
     crear_evento: 'on',
     respaldo_drive: 'on',
