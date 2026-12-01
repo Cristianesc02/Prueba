@@ -3,6 +3,9 @@
 // Conexión (una vez): app propia en developer.spotify.com → Client ID → ⚙ → Conectar Spotify.
 // El inicio de sesión es con PKCE (sin secreto): se abre Chrome, aceptas, y spotify.html te devuelve a Troco.
 const KEY = 'troco.spotify.v1';
+// Client ID de la app "Troco" en developer.spotify.com (no es secreto: con PKCE no hay clave secreta).
+// Con este valor, Spotify viene listo: la primera vez que pides música solo tocas "Aceptar".
+const CLIENT_ID_TROCO = '';
 const AUTH = 'https://accounts.spotify.com';
 const API = 'https://api.spotify.com/v1';
 const PERMISOS = 'user-read-playback-state user-modify-playback-state user-read-currently-playing user-library-read playlist-read-private';
@@ -23,7 +26,7 @@ const normal = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').t
 
 export const spotify = {
   get clientId() {
-    return leer().clientId || '';
+    return leer().clientId || CLIENT_ID_TROCO;
   },
   conectado() {
     const d = leer();
@@ -53,6 +56,7 @@ export const spotify = {
   async recibir(enlace) {
     const q = new URL(String(enlace).replace(/^troco:\/\//, 'https://troco/')).searchParams;
     const d = leer();
+    d.clientId ||= CLIENT_ID_TROCO;
     if (q.get('error')) throw new Error(q.get('error') === 'access_denied' ? 'No aceptaste el permiso en Spotify.' : q.get('error'));
     if (!q.get('code') || !d.verificador) throw new Error('No llegó el código de Spotify. Intenta conectar otra vez.');
     if (q.get('state') !== d.estado) throw new Error('El enlace de Spotify no coincide. Intenta conectar otra vez.');

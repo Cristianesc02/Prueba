@@ -19,6 +19,10 @@ const CSS_EXTRA = `
 #casa .slot-cara svg{overflow:visible}
 #casa #cara{width:194px;height:138px;max-height:none;margin:0;animation:none!important}
 #casa #cara .zzz{display:none}
+#casa #cara .brillo,#casa #cara .simbolo,#casa #cara .cargando circle{filter:none}
+#casa{contain:strict}
+#casa-mundo.moviendo{will-change:transform}
+#casa .moviendo .nubes,#casa .moviendo .cometa,#casa .moviendo .cola-cometa,#casa .moviendo .pj,#casa .moviendo .vapor,#casa .moviendo .titila{animation-play-state:paused}
 #casa .habla .bd{animation:k-gesto 1.6s ease-in-out infinite}
 #casa .habla .bi{animation:k-gesto2 2.1s ease-in-out infinite}
 @keyframes k-gesto{0%,100%{transform:rotate(30deg)}50%{transform:rotate(-30deg)}}
@@ -76,7 +80,7 @@ export class Casa {
     Object.entries({ x: 0, y: 0, width: 194, height: 138, preserveAspectRatio: 'xMidYMid meet' }).forEach(([k, v]) => svgCara.setAttribute(k, v));
     this.svg.querySelector('.slot-cara').appendChild(svgCara);
     document.body.classList.add('con-casa');
-    this.cara = new Cara(svgCara, { juegos: false });
+    this.cara = new Cara(svgCara, { juegos: false, fps: 30 });
 
     this.clases = new Set();
     this.pos = { x: 520, y: PISO, s: T, r: 0 };
@@ -372,6 +376,11 @@ export class Casa {
     tx = Math.min(0, Math.max(vw - 3 * W * s, tx));
     ty = Math.min(0, Math.max(vh - 800 * s, ty));
     if (ya) this.svg.style.transition = 'none';
+    else {
+      this.svg.classList.add('moviendo');
+      clearTimeout(this._mov);
+      this._mov = setTimeout(() => this.svg.classList.remove('moviendo'), 2500);
+    }
     this.svg.style.transform = `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${s.toFixed(4)})`;
     if (ya) {
       void this.svg.getBoundingClientRect();

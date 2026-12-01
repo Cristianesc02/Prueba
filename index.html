@@ -91,10 +91,13 @@
 
       <section>
         <h2>Mac (trabajo: Jira, MAIA, Figma)</h2>
-        <p class="ayuda">Con el Mac prendido y en la misma Wi‑Fi, Troco le encarga el trabajo a Claude Code en tu Mac (Jira solo lectura, MAIA y Chrome a la vista). El Mac te muestra su dirección y un código la primera vez que arranca el agente.</p>
+        <p class="ayuda">Con el Mac prendido y en la misma Wi‑Fi, Troco le encarga el trabajo a Claude Code en tu Mac (Jira solo lectura, MAIA y Chrome a la vista). Troco lo busca solo en la Wi-Fi: la primera vez sale un aviso en el Mac y tocas <b>Permitir</b>. Si no lo encuentra, puedes escribir la dirección y el código que muestra el Mac.</p>
         <label>Dirección del Mac <input id="macDireccion" placeholder="192.168.1.20" inputmode="decimal"></label>
         <label>Código <input id="macCodigo" placeholder="6 dígitos" inputmode="numeric"></label>
-        <button type="button" id="macProbar">Conectar</button>
+        <div class="botones">
+          <button type="button" id="macBuscar">🔍 Buscar mi Mac (automático)</button>
+          <button type="button" id="macProbar">Conectar con estos datos</button>
+        </div>
         <p id="macEstado" class="ayuda"></p>
       </section>
 
@@ -136,7 +139,10 @@
       <section>
         <h2>Google (Gmail, Calendar, Drive)</h2>
         <p class="ayuda">Lee tus correos sin leer, tu agenda, crea eventos y guarda una copia de la memoria en tu Drive. Funciona en la app de Android, después de la configuración única de la guía (README → «Conectar Google»).</p>
-        <button type="button" id="googleConectar">Conectar mi cuenta de Google</button>
+        <div class="botones">
+          <button type="button" id="googleConectar">Conectar mi cuenta de Google</button>
+          <button type="button" id="googleProbar">🔎 Probar Google</button>
+        </div>
         <div class="botones">
           <button type="button" id="driveRespaldar">☁️ Copia en Drive ahora</button>
           <button type="button" id="driveRestaurar">Restaurar desde Drive</button>

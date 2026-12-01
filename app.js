@@ -334,6 +334,16 @@ const app = {
     // Con la cuenta de Spotify conectada, Troco busca y le da play él mismo (lo más confiable).
     const porMac = args.accion === 'reproducir' && ajustes.musicaPorMac && mac.vivo;
     if (spotify.conectado() && !porMac && args.accion !== 'volumen' && args.accion !== 'buscar') return this.musicaSpotify(args);
+    // Spotify viene listo para conectar (Client ID de Troco): la primera vez pide el permiso y después pone lo que pediste.
+    if (!spotify.conectado() && spotify.clientId && esApp && args.accion === 'reproducir' && !porMac) {
+      const antes = +localStorage.getItem('troco.spotify.pidio') || 0;
+      if (Date.now() - antes > 10 * 60000) {
+        localStorage.setItem('troco.spotify.pidio', String(Date.now()));
+        localStorage.setItem('troco.spotify.pendiente', JSON.stringify(args));
+        spotify.conectar(spotify.clientId).catch(() => {});
+        return { ok: true, nota: 'Abrí Spotify para que le des permiso a Troco UNA sola vez: toca Aceptar y luego Volver a Troco. Ahí pongo lo que pediste.' };
+      }
+    }
     return this.musicaApp(args);
   },
   async musicaSpotify({ accion = 'reproducir', que = '', tipo = '' }) {
@@ -1428,6 +1438,17 @@ function pintarMusica() {
   }
   est.innerHTML = `${N.permisoVolver?.() ? '✅' : '❌'} Volver a Troco después de Spotify`;
 }
+mac.alAviso = (t) => toast(t, 9000);
+$('#macBuscar').addEventListener('click', async () => {
+  $('#macEstado').textContent = 'Buscando el Mac en la Wi-Fi…';
+  const ok = await mac.autoconectar({ insistir: true });
+  $('#macEstado').textContent = ok ? '✔ Conectado' : 'No lo encontré. ¿El Mac está prendido, en la misma Wi-Fi y con Troco instalado?';
+  if (ok) {
+    $('#macDireccion').value = mac.config().direccion || '';
+    $('#macCodigo').value = mac.config().codigo || '';
+  }
+});
+
 // ---------- Spotify (cuenta conectada) ----------
 function pintarSpotify() {
   $('#spotifyRedireccion').value = SPOTIFY_REDIRECCION;
@@ -1462,6 +1483,9 @@ async function recibirSpotify(enlace) {
     await spotify.recibir(enlace);
     toast('🎵 Spotify conectado ✔ Ya le puedo dar play yo mismo.', 6000);
     cara.reaccionar('celebrar');
+    const pend = localStorage.getItem('troco.spotify.pendiente');
+    localStorage.removeItem('troco.spotify.pendiente');
+    if (pend) setTimeout(() => app.musica(JSON.parse(pend)), 1500);
   } catch (e) {
     toast('Spotify: ' + e.message, 9000);
   }
@@ -1542,11 +1566,26 @@ $('#googleConectar').addEventListener('click', async () => {
   out.textContent = 'Abriendo Google…';
   try {
     await google.token();
-    out.textContent = '✔ Conectado. Ya puedes preguntarme por tus correos y tu agenda.';
+    out.textContent = 'Conectado. Revisando Gmail, Calendar y Drive…';
+    await pintarPruebaGoogle();
   } catch (e) {
     out.textContent = '✖ ' + e.message;
   }
 });
+$('#googleProbar').addEventListener('click', () => pintarPruebaGoogle());
+async function pintarPruebaGoogle() {
+  const out = $('#googleEstado');
+  out.textContent = 'Revisando…';
+  try {
+    const r = await google.probar();
+    out.innerHTML = r
+      .map((x) => (x.ok ? `✅ ${x.nombre}` : `❌ ${x.nombre}: ${w.esc(x.error)}${x.activar ? ` <a class="boton" href="${w.esc(x.activar)}" target="_blank" rel="noopener">Activar</a>` : ''}`))
+      .join('<br>');
+    if (r.every((x) => x.ok)) out.innerHTML += '<br>Todo listo: pregúntame «¿tengo correos nuevos?».';
+  } catch (e) {
+    out.textContent = '✖ ' + e.message;
+  }
+}
 $('#driveRespaldar').addEventListener('click', async () => {
   const out = $('#googleEstado');
   out.textContent = 'Guardando en Drive…';

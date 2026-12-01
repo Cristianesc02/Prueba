@@ -1,6 +1,6 @@
 // Guarda la app para que abra aunque no haya internet. Primero intenta la red,
 // así cada actualización que se publique llega sola a la tablet.
-const CACHE = 'troco-v16';
+const CACHE = 'troco-v17';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'face.js', 'casa.js', 'casa-arte.js', 'spotify.js', 'spotify.html', 'live.js', 'gratis.js', 'widgets.js', 'oido.js', 'nativo.js', 'memory.js', 'tools.js', 'agenda.js', 'trabajo.js', 'mac.js', 'ambiente.js', 'integraciones.js', 'claude.js', 'capture-worklet.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

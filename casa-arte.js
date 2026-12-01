@@ -70,7 +70,7 @@ const brazo = (l, extra = '') => `<g class="brazo b${l === 1 ? 'd' : 'i'}" style
   <ellipse cx="${l * 100}" cy="84" rx="18" ry="7" fill="#ff8a4c"/>${extra}
   <g transform="translate(${l * 100} 102)">${mano(l)}</g></g>`;
 export const troco = `
-  <g class="sombra-t"><ellipse cx="0" cy="164" rx="112" ry="18" fill="#000" opacity=".45" filter="url(#k-sombra)"/></g>
+  <g class="sombra-t"><ellipse cx="0" cy="164" rx="112" ry="18" fill="#000" opacity=".45"/></g>
   <g class="todo">
     <g class="pierna pi" style="transform-origin:-36px 84px"><rect x="-64" y="80" width="54" height="74" rx="24" fill="url(#traje)"/><rect x="-62" y="112" width="50" height="10" rx="5" fill="#ff8a4c" opacity=".8"/><path d="M-76 160 a40 21 0 0 1 80 0 Z" fill="url(#naranja)"/><rect x="-76" y="157" width="80" height="7" rx="3" fill="#c4563d"/></g>
     <g class="pierna pd" style="transform-origin:36px 84px"><rect x="10" y="80" width="54" height="74" rx="24" fill="url(#traje)"/><rect x="12" y="112" width="50" height="10" rx="5" fill="#ff8a4c" opacity=".8"/><path d="M-4 160 a40 21 0 0 1 80 0 Z" fill="url(#naranja)"/><rect x="-4" y="157" width="80" height="7" rx="3" fill="#c4563d"/></g>
@@ -91,13 +91,13 @@ export const troco = `
       <g class="obj2 gorro" transform="translate(30 -150) rotate(16)"><path d="M-70 10 Q-10 -130 80 -40 L60 10 Z" fill="#e23b3b"/><rect x="-80" y="0" width="160" height="30" rx="15" fill="#fff"/><circle cx="84" cy="-44" r="16" fill="#fff"/></g>
     </g></g>
     ${frente}
-    <g class="efecto zzz" font-family="system-ui" font-weight="800" fill="${CIAN}" filter="url(#k-glow)"><text x="120" y="-250" font-size="54">z</text><text x="170" y="-310" font-size="40">z</text><text x="210" y="-360" font-size="30">z</text></g>
-    <g class="efecto signo" font-family="system-ui" font-weight="900" font-size="90" fill="#ffd36e" filter="url(#k-glow)"><text x="140" y="-270">!</text></g>
+    <g class="efecto zzz" font-family="system-ui" font-weight="800" fill="${CIAN}"><text x="120" y="-250" font-size="54">z</text><text x="170" y="-310" font-size="40">z</text><text x="210" y="-360" font-size="30">z</text></g>
+    <g class="efecto signo" font-family="system-ui" font-weight="900" font-size="90" fill="#ffd36e"><text x="140" y="-270">!</text></g>
   </g>`;
 
 // ---------- Mascotas ----------
 export const perrito = `<g class="perro-dentro">
-  <ellipse cx="0" cy="62" rx="70" ry="12" fill="#000" opacity=".35" filter="url(#k-sombra)"/>
+  <ellipse cx="0" cy="62" rx="70" ry="12" fill="#000" opacity=".35"/>
   <g class="cola-perro" style="transform-origin:58px 0px"><path d="M58 0 Q96 -30 88 -60" stroke="#c98a4b" stroke-width="16" stroke-linecap="round" fill="none"/></g>
   <ellipse cx="10" cy="10" rx="62" ry="42" fill="url(#k-g-perro)"/><ellipse cx="0" cy="22" rx="34" ry="22" fill="#fff3df"/>
   <g class="patas-perro"><rect x="-40" y="36" width="20" height="28" rx="9" fill="#c98a4b"/><rect x="30" y="36" width="20" height="28" rx="9" fill="#c98a4b"/></g>
@@ -108,7 +108,7 @@ export const perrito = `<g class="perro-dentro">
     <path class="lengua" d="M-8 24 q4 14 10 0" fill="#ff7a9a"/></g>
   <rect x="-30" y="-6" width="30" height="8" rx="4" fill="#e23b3b" transform="rotate(-20 -54 -34)"/></g>`;
 export const gatico = `<g class="gato-dentro">
-  <ellipse cx="0" cy="44" rx="56" ry="10" fill="#000" opacity=".35" filter="url(#k-sombra)"/>
+  <ellipse cx="0" cy="44" rx="56" ry="10" fill="#000" opacity=".35"/>
   <path class="cola-gato" d="M40 20 Q90 10 80 -40 Q76 -60 90 -66" stroke="url(#k-g-gato)" stroke-width="14" stroke-linecap="round" fill="none" style="transform-origin:40px 20px"/>
   <ellipse cx="0" cy="14" rx="48" ry="32" fill="url(#k-g-gato)"/><ellipse cx="-4" cy="22" rx="24" ry="16" fill="#fff1e0"/>
   <g transform="translate(-26 -24)"><path d="M-30 -10 L-26 -46 L-6 -24 Z M24 -12 L22 -48 L4 -26 Z" fill="#f08a3c"/><path d="M-24 -18 L-22 -36 L-12 -24 Z M18 -20 L16 -38 L8 -26 Z" fill="#ffb3c9"/>
@@ -166,7 +166,7 @@ export const casa = `
 
   <!-- ===== CUARTO ===== -->
   ${ventana(2 * W + 860, 150, 240, 180)}
-  <g class="zzz-cama" font-family="system-ui" font-weight="800" fill="${CIAN}" filter="url(#k-glow)"><text x="${2 * W + 330}" y="350" font-size="40">z</text><text x="${2 * W + 360}" y="310" font-size="30">z</text><text x="${2 * W + 384}" y="278" font-size="22">z</text></g>
+  <g class="zzz-cama" font-family="system-ui" font-weight="800" fill="${CIAN}"><text x="${2 * W + 330}" y="350" font-size="40">z</text><text x="${2 * W + 360}" y="310" font-size="30">z</text><text x="${2 * W + 384}" y="278" font-size="22">z</text></g>
   <g transform="translate(${2 * W + 150} 110)"><rect width="150" height="110" rx="8" fill="#f1e6da"/><rect x="10" y="10" width="130" height="90" fill="#1d2550"/><circle cx="104" cy="38" r="16" fill="#fff4c2"/><path d="M10 100 L50 60 L80 84 L110 56 L140 100 Z" fill="#2f3a7a"/></g>
   <!-- cama (parte de atrás) -->
   <g transform="translate(${2 * W + 520} 600)"><rect x="-260" y="-300" width="40" height="300" rx="16" fill="#8a5a3c"/><path d="M-260 -300 Q-200 -340 -140 -300 L-140 -120 L-260 -120 Z" fill="#a06a46"/>

@@ -20,6 +20,9 @@ Asistente de voz con cara animada para su tablet (Lenovo TB336FU, Android 16, ar
 - Spotify: `spotify.js` usa la API oficial con la cuenta de Cristian (PKCE; Client ID de su app en developer.spotify.com).
   El login abre Chrome → `spotify.html` → `troco://spotify?code=…` → la app. Sin conectar, cae al intent de Android.
 - Gmail/Calendar/«pregúntale a Claude»: si Google no está conectado y hay Mac, van al Mac (Claude Code + Chrome).
+- Mac sin escribir nada: el agente se anuncia por Bonjour (`_troco._tcp`); la app lo busca (`buscarMac`, o barre la red
+  buscando el puerto 7777) y pide `/emparejar`, que muestra «Permitir» en el Mac y devuelve el código.
+- Spotify «de fábrica»: `CLIENT_ID_TROCO` en `spotify.js` (no es secreto). Con él, la primera vez que pide música se abre el permiso.
 - Más módulos: `agenda.js` (recordatorios con fecha/repetición), `integraciones.js` (Telegram: avisos y pedidos
   solo desde su chat; Notion vía puente nativo; Google con inicio de sesión nativo), `claude.js` (cerebro opcional de pago).
 - La app de Android también: alarmas del sistema con la app cerrada (`Alarmas.java`, `AlarmReceiver.java`),

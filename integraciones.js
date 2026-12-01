@@ -127,6 +127,21 @@ const SCOPES = [
   'https://www.googleapis.com/auth/drive.metadata.readonly',
 ];
 
+// Los errores de Google, en palabras de Cristian (y con el link para arreglarlo cuando lo hay).
+function errorGoogle(url, status, e) {
+  const razones = [e.status, ...(e.details || []).map((d) => d.reason), ...(e.errors || []).map((x) => x.reason)].join(' ');
+  const api = /gmail/.test(url) ? 'Gmail API' : /calendar/.test(url) ? 'Google Calendar API' : /sheets|spreadsheet/.test(url) ? 'Google Sheets API' : 'Google Drive API';
+  const msg = String(e.message || '');
+  if (/SERVICE_DISABLED|accessNotConfigured/.test(razones) || /has not been used|is disabled/.test(msg)) {
+    const link = (msg.match(/https:\/\/console\.(developers|cloud)\.google\.com\/[^\s"]+/) || [])[0];
+    return Object.assign(new Error(`En tu proyecto de Google falta activar «${api}». Toca «Activar» y luego el botón azul «Habilitar».`), { activar: link || 'https://console.cloud.google.com/apis/library', api });
+  }
+  if (status === 403 && /SCOPE_INSUFFICIENT|insufficientPermissions|PERMISSION_DENIED/.test(razones))
+    return Object.assign(new Error(`Google no le dio a Troco el permiso de ${api.replace(/Google | API/g, '')}. Toca «Conectar mi cuenta de Google» otra vez y marca TODAS las casillas.`), { permisos: true });
+  if (status === 401) return new Error('Google pidió conectar otra vez: ⚙ → Google → Conectar.');
+  return new Error(msg || `Google respondió ${status}`);
+}
+
 export const google = {
   disponible: () => esApp && !!N?.pedirGoogle,
   conectado: () => !!localStorage.getItem('troco.google'),
@@ -143,8 +158,28 @@ export const google = {
     const t = await google.token();
     const r = await fetch(url, { ...opciones, headers: { Authorization: `Bearer ${t}`, ...(opciones.headers || {}) } });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error?.message || `Google respondió ${r.status}`);
+    if (!r.ok) throw errorGoogle(url, r.status, j.error || {});
     return j;
+  },
+
+  // Revisa uno por uno que Gmail, Calendar, Drive y Sheets respondan (y dice qué falta en palabras simples).
+  async probar() {
+    const PRUEBAS = [
+      ['Gmail', 'https://gmail.googleapis.com/gmail/v1/users/me/labels/INBOX'],
+      ['Calendar', 'https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=1'],
+      ['Drive', 'https://www.googleapis.com/drive/v3/files?pageSize=1&spaces=appDataFolder'],
+      ['Sheets', 'https://www.googleapis.com/drive/v3/files?pageSize=1&q=' + encodeURIComponent("mimeType='application/vnd.google-apps.spreadsheet'")],
+    ];
+    const out = [];
+    for (const [nombre, url] of PRUEBAS) {
+      try {
+        await google.api(url);
+        out.push({ nombre, ok: true });
+      } catch (e) {
+        out.push({ nombre, ok: false, error: e.message, activar: e.activar, permisos: e.permisos });
+      }
+    }
+    return out;
   },
 
   async correosNoLeidos(max = 5) {

@@ -42,6 +42,8 @@ export class Cara {
     this.g = [1, 1];
     this.rutinaId = 0;
     this.#construir();
+    this.cada = opciones.fps === 30 ? 2 : 1; // en la casita: la cara se redibuja a 30 cuadros (la tablet va más suelta)
+    this.cuadro = 0;
     if (opciones.juegos !== false) this.#programarJuegos();
     this.#programarParpadeo();
     this.#programarMirada();
@@ -485,6 +487,7 @@ export class Cara {
   }
 
   #frame = (t) => {
+    if (this.cada > 1 && this.cuadro++ % this.cada) return requestAnimationFrame(this.#frame);
     const obj = { ...(this.temporal ? EXPRESIONES[this.temporal] : this.ajuste || EXPRESIONES[this.base]) };
     this.g = this.g.map((v, i) => lerp(v, this.guino[i], 0.2));
     this.svg.classList.toggle('juega', !!this.ajuste && this.ajuste.open > 0.2);

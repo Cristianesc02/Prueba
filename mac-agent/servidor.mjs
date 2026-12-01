@@ -165,9 +165,43 @@ const cuerpo = (req) =>
     });
   });
 
+// ---------- Emparejar sin escribir nada: la tablet encuentra el Mac y tú tocas "Permitir" en el Mac ----------
+let preguntando = false;
+function preguntarEnElMac(quien) {
+  if (process.env.TROCO_AUTO_PERMITIR === '1') return Promise.resolve(true); // solo para las pruebas
+  if (process.platform !== 'darwin') return Promise.resolve(false);
+  const texto = `${String(quien || 'Una tablet').replace(/["\\]/g, '').slice(0, 40)} quiere conectarse a Troco en este Mac (para encargarte Jira, MAIA, Gmail, Spotify…). ¿La dejas?`;
+  const guion = `display dialog "${texto}" with title "Troco" buttons {"No", "Permitir"} default button "Permitir" giving up after 90`;
+  return new Promise((ok) => {
+    const p = spawn('osascript', ['-e', guion]);
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.on('close', () => ok(/button returned:Permitir/.test(out) && !/gave up:true/.test(out)));
+    p.on('error', () => ok(false));
+  });
+}
+
+// Se anuncia en la Wi-Fi (Bonjour) para que la tablet lo encuentre sola.
+if (process.platform === 'darwin' && !process.env.TROCO_SIN_BONJOUR) {
+  const anuncio = spawn('dns-sd', ['-R', `Troco ${hostname().replace(/\.local$/, '')}`, '_troco._tcp', 'local', String(PUERTO)], { stdio: 'ignore' });
+  anuncio.on('error', () => {});
+  process.on('exit', () => anuncio.kill());
+}
+
 const servidor = createServer(async (req, res) => {
-  if (!autorizado(req)) return json(res, 401, { error: 'Código incorrecto' });
   const url = new URL(req.url, 'http://x');
+  // Sin código: solo "¿eres Troco?" y pedir permiso (que se acepta tocando en el Mac).
+  if (req.method === 'GET' && url.pathname === '/hola') return json(res, 200, { troco: true, nombre: hostname().replace(/\.local$/, '') });
+  if (req.method === 'POST' && url.pathname === '/emparejar') {
+    if (preguntando) return json(res, 429, { error: 'Ya hay un aviso abierto en el Mac' });
+    preguntando = true;
+    const { dispositivo } = await cuerpo(req).catch(() => ({}));
+    console.log(`? ${dispositivo || 'tablet'} pide conectarse`);
+    const si = await preguntarEnElMac(dispositivo).finally(() => (preguntando = false));
+    console.log(si ? '✔ emparejada' : '✖ no se permitió');
+    return si ? json(res, 200, { codigo }) : json(res, 403, { error: 'No se permitió en el Mac' });
+  }
+  if (!autorizado(req)) return json(res, 401, { error: 'Código incorrecto' });
   try {
     if (req.method === 'GET' && url.pathname === '/salud') return json(res, 200, { ok: true, nombre: hostname().replace(/\.local$/, ''), trabajando: corriendo, en_cola: cola.length });
     if (req.method === 'POST' && url.pathname === '/tareas') {

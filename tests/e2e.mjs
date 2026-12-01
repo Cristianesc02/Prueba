@@ -659,6 +659,37 @@ check('Spotify: si estaba cerrado lo abre para que aparezca y luego vuelve a Tro
 await ps.close();
 
 
+// ===== Mac sin escribir nada: lo encuentra en la Wi-Fi y tú tocas "Permitir" en el Mac =====
+const pm = await ctx.newPage();
+pm.on('pageerror', (e) => errores.push('mac-auto: ' + e.message));
+await pm.addInitScript(() => {
+  localStorage.clear();
+  localStorage.setItem('troco.clave.groq', 'gsk_prueba');
+  localStorage.setItem('troco.ajustes.v1', JSON.stringify({ escuchaSiempre: false, v2: true }));
+  window.__pedidosMac = [];
+  const emitir = (o, ms = 30) => setTimeout(() => window.__trocoNativo?.(o), ms);
+  window.TrocoNativo = {
+    escuchar() {}, dejarDeEscuchar() {}, voces: () => '[]', hablar() {}, callar() {}, version: () => 8,
+    buscarMac: (id) => emitir({ tipo: 'mac', id, evento: 'encontrado', dato: '192.168.1.37:7777' }, 300),
+    mac(id, metodo, url, codigo, cuerpo) {
+      const ruta = new URL(url).pathname;
+      window.__pedidosMac.push(ruta + ' ' + codigo);
+      const res = (status, body) => emitir({ tipo: 'mac', id, evento: 'respuesta', dato: JSON.stringify({ status, body: JSON.stringify(body) }) });
+      if (ruta === '/emparejar') return res(200, { codigo: '654321' });
+      if (codigo !== '654321') return res(401, { error: 'Código incorrecto' });
+      if (ruta === '/salud') return res(200, { ok: true });
+      res(404, {});
+    },
+  };
+});
+await pm.route('https://api.groq.com/openai/v1/**', (r) => r.fulfill({ json: { data: [{ id: 'llama-3.3-70b-versatile' }] } }));
+await pm.goto(URL_APP);
+await pm.waitForFunction(() => JSON.parse(localStorage.getItem('troco.mac') || '{}').codigo === '654321', null, { timeout: 12000 }).catch(() => {});
+const macAuto = await pm.evaluate(() => JSON.parse(localStorage.getItem('troco.mac') || '{}'));
+check('Mac: lo encuentra solo en la Wi-Fi y se empareja al tocar "Permitir" (sin escribir nada)', macAuto.direccion === '192.168.1.37:7777' && macAuto.codigo === '654321', JSON.stringify(macAuto) + ' ' + JSON.stringify(await pm.evaluate(() => window.__pedidosMac)));
+await pm.close();
+
+
 // ===== Groq lleno (429) → cambia de modelo · pastilla 8 am y 8 pm · nota repetida · interrumpir con la voz =====
 const p9 = await ctx.newPage();
 p9.on('pageerror', (e) => errores.push('p9: ' + e.message));

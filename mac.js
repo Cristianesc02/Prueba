@@ -24,8 +24,9 @@ window.__trocoNativo = (e) => {
   anterior?.(e);
 };
 
-async function pedir(metodo, ruta, cuerpo, ms = 15000) {
-  const { direccion, codigo } = leer();
+async function pedir(metodo, ruta, cuerpo, ms = 15000, otra = null) {
+  const { direccion: guardada, codigo } = leer();
+  const direccion = otra || guardada;
   if (!N?.mac) throw new Error('Hablar con el Mac necesita la app de Android de Troco (versión 7).');
   if (!direccion) throw new Error('Falta emparejar el Mac (⚙ → Mac).');
   const id = 'm' + ++n;
@@ -36,6 +37,7 @@ async function pedir(metodo, ruta, cuerpo, ms = 15000) {
   N.mac(id, metodo, `http://${direccion}${ruta}`, codigo || '', cuerpo ? JSON.stringify(cuerpo) : '');
   const res = JSON.parse(await r);
   const body = res.body ? JSON.parse(res.body) : {};
+  if (res.status === 403) throw Object.assign(new Error('En el Mac tocaron «No».'), { negado: true });
   if (res.status === 401) throw new Error('El código del Mac no coincide. Vuelve a emparejar en ⚙ → Mac.');
   if (res.status >= 400) throw new Error(body.error || `El Mac respondió ${res.status}`);
   return body;
@@ -61,6 +63,53 @@ export const mac = {
     }
   },
   tareas: new Map(), // id → { texto, inicio }
+  alAviso: null, // la app muestra estos avisos ("Encontré tu Mac…")
+
+  // Busca el Mac en la Wi-Fi (Bonjour o barriendo la red) y devuelve "ip:puerto".
+  buscar() {
+    if (!N?.buscarMac) return Promise.reject(new Error('Buscar el Mac necesita la app de Troco versión 8.'));
+    const id = 'b' + ++n;
+    const r = new Promise((resolve, reject) => {
+      pendientes.set(id, { resolve, reject });
+      setTimeout(() => pendientes.delete(id) && reject(new Error('No encontré el Mac en la Wi-Fi')), 30000);
+    });
+    N.buscarMac(id);
+    return r;
+  },
+
+  // Sin escribir nada: encuentra el Mac y, si es la primera vez, pide que toques "Permitir" en el Mac.
+  async autoconectar({ insistir = false } = {}) {
+    if (mac.buscando) return false;
+    const negado = +localStorage.getItem('troco.mac.negado') || 0;
+    if (!insistir && Date.now() - negado < 24 * 3600e3) return false;
+    mac.buscando = true;
+    try {
+      const dir = await mac.buscar();
+      const { codigo } = leer();
+      if (codigo) {
+        // Ya emparejados: quizá el Mac cambió de dirección (el router se la cambia).
+        mac.guardar(dir, codigo);
+        try {
+          await mac.salud();
+          mac.alAviso?.('💻 Mac conectado ✔');
+          return true;
+        } catch {}
+      }
+      mac.alAviso?.('💻 Encontré tu Mac. Toca «Permitir» en el aviso de Troco que salió en el Mac.');
+      const r = await pedir('POST', '/emparejar', { dispositivo: 'La tablet de Troco' }, 100000, dir);
+      mac.guardar(dir, r.codigo);
+      await mac.salud();
+      localStorage.removeItem('troco.mac.negado');
+      mac.alAviso?.('💻 Mac conectado ✔ Ya le puedo encargar cosas.');
+      return true;
+    } catch (e) {
+      if (e.negado) localStorage.setItem('troco.mac.negado', String(Date.now()));
+      if (insistir) mac.alAviso?.('💻 ' + e.message);
+      return false;
+    } finally {
+      mac.buscando = false;
+    }
+  },
 
   // Encarga algo al Mac y avisa al terminar (alTerminar recibe { decir, detalle, tickets }).
   async encargar(texto, contexto, { alTerminar, alAvance } = {}) {
@@ -97,8 +146,18 @@ export const mac = {
 };
 
 // Revisa cada minuto si el Mac está prendido (para saber qué decir sin él).
+// Si no está emparejado o no responde (p. ej. le cambió la dirección), lo busca solo en la Wi-Fi cada rato.
 if (N?.mac) {
-  const revisar = () => mac.configurado() && mac.salud().catch(() => {});
-  setTimeout(revisar, 3000);
-  setInterval(revisar, 60000);
+  let fallos = 0;
+  const revisar = async () => {
+    if (!mac.configurado()) return mac.autoconectar();
+    try {
+      await mac.salud();
+      fallos = 0;
+    } catch {
+      if (++fallos % 5 === 1) mac.autoconectar();
+    }
+  };
+  setTimeout(revisar, 4000);
+  setInterval(revisar, 120000);
 }

@@ -54,6 +54,19 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Scanner;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.net.Inet4Address;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
+import android.net.wifi.WifiManager;
 
 /**
  * Troco como app de Android: una pantalla completa con la página de Troco adentro.
@@ -155,6 +168,99 @@ public class MainActivity extends Activity {
         if (!faltan.isEmpty()) requestPermissions(faltan.toArray(new String[0]), PEDIR_MIC);
         web.loadUrl(URL);
         recibirEnlace(getIntent());
+    }
+
+    // ---------- Encontrar el Mac en la Wi-Fi (sin escribir la dirección) ----------
+    // 1) Bonjour: el agente del Mac se anuncia como _troco._tcp. 2) Si el router no deja, barre la red buscando el puerto 7777.
+    private void buscarMac(String id) {
+        final AtomicBoolean listo = new AtomicBoolean(false);
+        WifiManager.MulticastLock candado = null;
+        NsdManager nsd = null;
+        NsdManager.DiscoveryListener oyente = null;
+        try {
+            WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            candado = wifi.createMulticastLock("troco");
+            candado.setReferenceCounted(false);
+            candado.acquire();
+            final NsdManager n = (NsdManager) getSystemService(NSD_SERVICE);
+            nsd = n;
+            oyente = new NsdManager.DiscoveryListener() {
+                @Override public void onStartDiscoveryFailed(String t, int e) { }
+                @Override public void onStopDiscoveryFailed(String t, int e) { }
+                @Override public void onDiscoveryStarted(String t) { }
+                @Override public void onDiscoveryStopped(String t) { }
+                @Override public void onServiceLost(NsdServiceInfo s) { }
+                @Override public void onServiceFound(NsdServiceInfo s) {
+                    try {
+                        n.resolveService(s, new NsdManager.ResolveListener() {
+                            @Override public void onResolveFailed(NsdServiceInfo s, int e) { }
+                            @Override public void onServiceResolved(NsdServiceInfo r) {
+                                if (r.getHost() instanceof Inet4Address && listo.compareAndSet(false, true))
+                                    evento("mac", id, "encontrado", r.getHost().getHostAddress() + ":" + r.getPort());
+                            }
+                        });
+                    } catch (Exception ignored) {
+                    }
+                }
+            };
+            n.discoverServices("_troco._tcp", NsdManager.PROTOCOL_DNS_SD, oyente);
+            Thread.sleep(4000);
+        } catch (Exception ignored) {
+        }
+        if (!listo.get()) barrerRed(id, listo);
+        try {
+            if (nsd != null && oyente != null) nsd.stopServiceDiscovery(oyente);
+        } catch (Exception ignored) {
+        }
+        if (candado != null) candado.release();
+        if (!listo.get()) evento("mac", id, "error", "No encontré el Mac en la Wi-Fi");
+    }
+
+    private void barrerRed(String id, AtomicBoolean listo) {
+        String base = null;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            LinkProperties lp = cm.getLinkProperties(cm.getActiveNetwork());
+            if (lp != null) for (LinkAddress la : lp.getLinkAddresses()) {
+                if (!(la.getAddress() instanceof Inet4Address) || la.getAddress().isLoopbackAddress()) continue;
+                String ip = la.getAddress().getHostAddress();
+                if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.matches("172\\.(1[6-9]|2\\d|3[01])\\..*"))
+                    base = ip.substring(0, ip.lastIndexOf('.') + 1);
+            }
+        } catch (Exception ignored) {
+        }
+        if (base == null) return;
+        ExecutorService hilos = Executors.newFixedThreadPool(32);
+        for (int i = 1; i < 255; i++) {
+            final String ip = base + i;
+            hilos.submit(() -> {
+                if (listo.get()) return;
+                try (Socket so = new Socket()) {
+                    so.connect(new InetSocketAddress(ip, 7777), 400);
+                } catch (Exception e) {
+                    return;
+                }
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL("http://" + ip + ":7777/hola").openConnection();
+                    c.setConnectTimeout(1500);
+                    c.setReadTimeout(1500);
+                    if (c.getResponseCode() != 200) return;
+                    try (Scanner sc = new Scanner(c.getInputStream(), "UTF-8").useDelimiter("\\A")) {
+                        if (sc.hasNext() && sc.next().contains("\"troco\"") && listo.compareAndSet(false, true))
+                            evento("mac", id, "encontrado", ip + ":7777");
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            });
+        }
+        hilos.shutdown();
+        try {
+            hilos.awaitTermination(15, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
     }
 
     // Spotify devuelve el inicio de sesión a troco://spotify?code=… (vía spotify.html en Chrome).
@@ -654,7 +760,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() {
-            return 7;
+            return 8;
         }
 
         // Habla con el agente de Troco en el Mac (solo direcciones de la red de la casa).
@@ -671,7 +777,7 @@ public class MainActivity extends Activity {
                     con = (HttpURLConnection) u.openConnection();
                     con.setRequestMethod("POST".equals(metodo) ? "POST" : "GET");
                     con.setConnectTimeout(5000);
-                    con.setReadTimeout(15000);
+                    con.setReadTimeout(u.getPath().endsWith("/emparejar") ? 100000 : 15000); // espera a que toques "Permitir" en el Mac
                     con.setRequestProperty("X-Troco-Clave", codigo == null ? "" : codigo);
                     if (cuerpo != null && !cuerpo.isEmpty()) {
                         con.setDoOutput(true);
@@ -811,6 +917,11 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "no";
             }
+        }
+
+        @JavascriptInterface
+        public void buscarMac(String id) {
+            new Thread(() -> MainActivity.this.buscarMac(id)).start();
         }
 
         @JavascriptInterface
