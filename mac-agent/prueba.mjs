@@ -24,6 +24,9 @@ check('recuerda el ticket en la memoria compartida', (await pedir('GET', '/memor
 const s = await esperar((await pedir('POST', '/tareas', { texto: 'pon musica lofi' })).j.id);
 let sonando = ''; try { sonando = readFileSync(join(HOME, 'spotify.txt'), 'utf8'); } catch {}
 check('música: le da play en la app de Spotify del Mac', sonando === 'spotify:playlist:37i9dQZF1DWWQRwui0ExPn' && /Lofi/.test(s.resultado?.decir), sonando + JSON.stringify(s));
+const pz = await pedir('POST', '/musica', { accion: 'pausar' });
+check('música: pausa al instante por la app del Mac (sin Claude)', pz.j.ok && readFileSync(join(HOME, 'spotify.txt'), 'utf8') === 'pausar', JSON.stringify(pz.j));
+check('música: sin código no se controla', (await pedir('POST', '/musica', { accion: 'pausar' }, '000000')).status === 401);
 const g1 = await esperar((await pedir('POST', '/tareas', { texto: 'revisa mis correos de Gmail' })).j.id);
 const g2 = await esperar((await pedir('POST', '/tareas', { texto: 'y los correos de Gmail de hoy?' })).j.id);
 check('Gmail: el primer encargo abre el chat «Gmail»', /^gmail nuevo Gmail/.test(g1.resultado?.decir), JSON.stringify(g1));

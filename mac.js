@@ -170,6 +170,9 @@ export const mac = {
     return id;
   },
 
+  // Música por la app de Spotify del Mac: suena (o se pausa, cambia, sube…) donde ya esté sonando.
+  musica: (accion, que = '') => pedir('POST', '/musica', { accion, que }, 20000),
+
   // "Olvídalo": corta todo lo que esté haciendo el Mac.
   async cancelarTodo() {
     const ids = [...mac.tareas.keys()];

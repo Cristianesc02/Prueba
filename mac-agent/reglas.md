@@ -55,10 +55,11 @@ lee el historial completo (la ruta viene en el encargo) con Read. Da fechas conc
 También te pueden encargar cosas generales ("busca…", "revisa esta página…", "pon música…"). Hazlas con el mismo cuidado:
 solo lo pedido, nada de compras, pagos, enviar mensajes o correos, publicar, borrar ni cambiar contraseñas o ajustes de cuentas.
 Si el encargo implica algo de eso, no lo hagas y pide confirmación en `decir`.
-- **Música:** suena en la **app de Spotify del Mac** (ahí está la sesión de Cristian); el reproductor web de Chrome NO tiene sesión,
-  no lo uses para dar play ni intentes iniciar sesión. Busca el enlace de lo que pidió (canción, playlist, álbum o artista) en
-  open.spotify.com/search/... o en la web y ponlo en el campo `spotify` (p. ej. https://open.spotify.com/playlist/37i9dQZF1DWWQRwui0ExPn).
-  Troco le da play solo en la app del Mac. En `decir`: qué quedó sonando ("Listo, suena Lofi Beats en el Mac").
+- **Música:** suena por la **app de Spotify del Mac** (ahí está la sesión de Cristian); esa app la manda al dispositivo
+  donde ya esté sonando (tablet, parlante, el Mac…), así que no elijas dispositivo. El reproductor web NO tiene sesión: no le
+  des play ahí ni intentes iniciar sesión. Rápido y sin vueltas: abre open.spotify.com/search/<lo pedido>, toma el enlace del
+  mejor resultado (canción, playlist, álbum o artista) y ponlo en el campo `spotify` (p. ej. https://open.spotify.com/playlist/37i9dQZF1DWWQRwui0ExPn).
+  Troco le da play solo. En `decir`, una frase: qué quedó sonando ("Listo, suena Lofi Beats"), sin decir en qué dispositivo.
 - **Gmail y Google Calendar** (cuando la tablet no tiene Google conectado): usa mail.google.com y calendar.google.com en Chrome.
   El correo que Cristian quiere es el **personal (@gmail.com)**: usa el Chrome personal (ver arriba). La cuenta de LLA no tiene Gmail (manda a "Add Gmail"): nunca llenes ese formulario. Si pide el correo
   personal y no está abierto, dilo en una frase (hay que iniciar sesión una vez en Chrome con la cuenta personal).

@@ -354,8 +354,38 @@ const app = {
   cara,
   // ---------- Música ----------
   musica(args) {
+    // Si el Mac está, la música va por la app de Spotify del Mac: suena donde ya esté sonando (tablet, parlante, Mac),
+    // sin abrir Spotify en la tablet.
+    if (mac.configurado() && mac.vivo !== false) return this.musicaMac(args);
+    return this.musicaTablet(args);
+  },
+  async musicaMac(args) {
+    let { accion = 'reproducir', que = '', tipo = '' } = args;
+    if (accion === 'buscar') accion = 'reproducir';
+    if (accion === 'reproducir' && que && tipo !== 'aleatorio') {
+      encargarAlMac(`Pon en Spotify ${tipo ? `(${tipo}) ` : ''}"${que}".`);
+      cara.audifonos(12000);
+      return { ok: true, nota: 'Se lo pasé al Mac; en un momento suena donde tengas Spotify.' };
+    }
+    try {
+      const r = await mac.musica(accion, que);
+      if (!r.ok) throw new Error(r.error || 'no respondió');
+      if (accion === 'reproducir' || accion === 'aleatorio' || accion === 'seguir') {
+        if (r.estado !== 'playing') return { ok: false, error: 'En Spotify no había nada para seguir. Dime qué pongo.' };
+        if (r.sonando) w.tarjetaVuela('musica', r.sonando, 'Spotify');
+        cara.audifonos(12000);
+      }
+      if (accion === 'que_suena') return r.sonando ? { ok: true, sonando: r.sonando, estado: r.estado === 'playing' ? 'sonando' : 'en pausa' } : { ok: true, nota: 'No está sonando nada en Spotify.' };
+      if (accion === 'volumen') return { ok: true, volumen: r.volumen + '%' };
+      return { ok: true, sonando: r.sonando };
+    } catch (e) {
+      console.warn('Música por el Mac:', e.message);
+      return this.musicaTablet(args);
+    }
+  },
+  musicaTablet(args) {
     // Con la cuenta de Spotify conectada, Troco busca y le da play él mismo (lo más confiable).
-    const porMac = args.accion === 'reproducir' && ajustes.musicaPorMac && mac.vivo;
+    const porMac = false;
     if (spotify.conectado() && !porMac && args.accion !== 'volumen' && args.accion !== 'buscar') return this.musicaSpotify(args);
     // Spotify viene listo para conectar (Client ID de Troco): la primera vez pide el permiso y después pone lo que pediste.
     if (!spotify.conectado() && spotify.clientId && esApp && args.accion === 'reproducir' && !porMac) {
@@ -398,14 +428,6 @@ const app = {
     const N = window.TrocoNativo;
     if (accion === 'que_suena') return { ok: false, error: 'Para saber qué suena, conecta tu cuenta de Spotify en ⚙ → Música.' };
     if (accion === 'aleatorio') (accion = 'reproducir'), (que = '');
-    // Opción: que el Mac la ponga en Spotify (web) y la mande a sonar en la tablet con Spotify Connect.
-    if (accion === 'reproducir' && ajustes.musicaPorMac && mac.vivo) {
-      encargarAlMac(
-        `Pon en Spotify ${tipo ? `(${tipo}) ` : ''}"${que || 'música que me guste, aleatoria'}". Usa open.spotify.com en Chrome: busca, dale play y, con "Conectar a un dispositivo", haz que suene en la tablet Lenovo (si no aparece, que suene en el Mac). Responde en una frase qué quedó sonando y dónde.`,
-      );
-      cara.audifonos(12000);
-      return { ok: true, nota: 'Se lo pasé al Mac; Spotify va a sonar en un momento.' };
-    }
     const consulta = tipo === 'podcast' && que && !/podcast/i.test(que) ? `${que} podcast` : que;
     if (!N?.musica) {
       // En Chrome: abre Spotify web con la búsqueda.
@@ -1279,7 +1301,6 @@ function abrirAjustes() {
   $('#notionToken').value = notion.config().token || '';
   $('#notionPagina').value = notion.config().pagina || '';
   $('#respaldoDiario').checked = !!ajustes.respaldoDiario;
-  $('#musicaPorMac').checked = !!ajustes.musicaPorMac;
   $('#pedidosTelegram').checked = !!ajustes.pedidosTelegram;
   $('#interrumpirConVoz').checked = ajustes.interrumpirConVoz !== false;
   $('#claveGroq').value = localStorage.getItem('troco.clave.groq') || '';
@@ -1387,7 +1408,6 @@ $('#form').addEventListener('submit', (e) => {
     vista: $('#vista').value,
     modeloClaude: $('#modeloClaude').value,
     respaldoDiario: $('#respaldoDiario').checked,
-    musicaPorMac: $('#musicaPorMac').checked,
     pedidosTelegram: $('#pedidosTelegram').checked,
     interrumpirConVoz: $('#interrumpirConVoz').checked,
     vozSistema: $('#vozSistema').value,

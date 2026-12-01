@@ -234,6 +234,36 @@ function ponerSpotify(enlace) {
   return r.status === 0 ? { ok: true, uri } : { ok: false, error: 'la app de Spotify no respondió' };
 }
 
+// Controles rápidos (sin Claude): la app de Spotify del Mac manda sobre el dispositivo donde esté sonando
+// (Spotify Connect): si suena en la tablet o en un parlante, pausa/siguiente/volumen pasan allá mismo.
+const ORDEN = {
+  pausar: ['pause'],
+  seguir: ['play'],
+  reproducir: ['play'],
+  siguiente: ['next track'],
+  anterior: ['previous track'],
+  aleatorio: ['set shuffling to true', 'play'],
+  subir: ['set sound volume to (sound volume + 15)'],
+  bajar: ['set sound volume to (sound volume - 15)'],
+  que_suena: [],
+};
+export function controlSpotify(accion, que = '') {
+  let ord = ORDEN[accion];
+  if (accion === 'volumen') {
+    const n = parseInt(que, 10);
+    ord = /baj/i.test(que) ? ORDEN.bajar : Number.isFinite(n) ? [`set sound volume to ${Math.max(0, Math.min(100, n))}`] : ORDEN.subir;
+  }
+  if (!ord) return { ok: false, error: 'acción desconocida' };
+  if (process.env.TROCO_SPOTIFY_FALSO) return writeFileSync(process.env.TROCO_SPOTIFY_FALSO, accion), { ok: true, estado: 'playing', sonando: 'Prueba · Troco', volumen: 50 };
+  if (process.platform !== 'darwin') return { ok: false, error: 'no es un Mac' };
+  const guion = ['tell application "Spotify"', ...ord, ...(ord.length ? ['delay 0.8'] : []), 'set e to player state as string', 'set v to sound volume', 'try', 'set c to (name of current track) & " · " & (artist of current track)', 'on error', 'set c to ""', 'end try', 'return e & "|" & v & "|" & c', 'end tell'];
+  const r = spawnSync('osascript', guion.flatMap((l) => ['-e', l]), { timeout: 15000, encoding: 'utf8' });
+  if (r.status !== 0) return console.log(`✖ Spotify: ${r.stderr}`), { ok: false, error: 'la app de Spotify del Mac no respondió' };
+  const [estado, volumen, ...resto] = r.stdout.trim().split('|');
+  console.log(`♫ ${accion} → ${estado}`);
+  return { ok: true, estado, volumen: +volumen, sonando: resto.join('|') };
+}
+
 // Cada encargo queda abierto como chat en la app de escritorio de Claude (para verlo y seguirlo ahí).
 // `claude --desktop` pide una terminal: `script` le da una de mentiras.
 function abrirEnEscritorio(sesion, categoria) {
@@ -428,6 +458,10 @@ const servidor = createServer(async (req, res) => {
         return json(res, 200, { ok: true });
       }
       return json(res, 200, { estado: t.estado, resultado: t.resultado, error: t.error, avance: t.avance, pasos: t.pasos });
+    }
+    if (req.method === 'POST' && url.pathname === '/musica') {
+      const { accion, que } = await cuerpo(req);
+      return json(res, 200, controlSpotify(String(accion || ''), String(que || '')));
     }
     if (req.method === 'GET' && url.pathname === '/memoria') return json(res, 200, memoria());
     return json(res, 404, { error: 'No existe' });
