@@ -1,3 +1,4 @@
+import { corregirMaia } from './trabajo.js';
 // Modo gratis: sin pago ni tarjeta.
 // Oído: reconocimiento de voz de Chrome · Cerebro: Groq (clave gratis, API compatible con OpenAI)
 // · Voz: la voz del sistema de la tablet. Misma interfaz que SesionLive, así app.js no cambia.
@@ -252,6 +253,7 @@ export class SesionGratis {
 
   async #responder(texto, esAviso = false) {
     if (!this.activa) return;
+    if (!esAviso) texto = corregirMaia(texto); // "María" → MAIA cuando es de trabajo
     this.pensando = true;
     this.on.estado('pensando');
     this.on.trabajando?.('');

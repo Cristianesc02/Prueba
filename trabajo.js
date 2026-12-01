@@ -19,6 +19,18 @@ export function clave(t) {
   return `${(m[1] || 'METAC').toUpperCase()}-${m[2]}`;
 }
 
+// El reconocimiento de voz a veces oye "María", "Maya" o "Mallía" cuando Cristian dice MAIA.
+// Se corrige cuando la frase es de trabajo (tareas, Mi Semana, tickets, abrir/revisar/crear…) o dice "en/a María".
+const OYE_MAIA = /\b(mar[ií]a|ma[ií]a|maya|mall[ií]a|may[ií]a|mah[ií]a)\b/gi;
+const DE_TRABAJO = /\b(tareas?|semana|ticket|tickets|jira|figma|crea|cr[eé]ame|crear|busca|b[uú]scame|revisa|rev[ií]same|entra|abre|mira|m[ií]rame|evento|datalayer|subtarea|factory|guarda|gu[aá]rdame|agrega|mañana|hoy)\b/i;
+export function corregirMaia(texto) {
+  const t = String(texto || '');
+  if (!OYE_MAIA.test(t)) return t;
+  OYE_MAIA.lastIndex = 0;
+  const contexto = DE_TRABAJO.test(t) || /\b(en|a|de|para)\s+(mar[ií]a|maya|mall[ií]a|may[ií]a)\b/i.test(t) && !/\b(llama|dile|escr[ií]bele|mand[aá]le|cumplea)/i.test(t);
+  return contexto ? t.replace(OYE_MAIA, 'MAIA') : t;
+}
+
 const ESTADOS = { rejected: 'rechazado', rechazado: 'rechazado', hecho: 'hecho', done: 'hecho', maia: 'en MAIA', pendiente: 'pendiente', revisado: 'revisado' };
 
 export const trabajo = {

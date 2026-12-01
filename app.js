@@ -10,7 +10,7 @@ import { Oido } from './oido.js';
 import { esApp, alarmas } from './nativo.js';
 import * as agenda from './agenda.js';
 import * as ambiente from './ambiente.js';
-import { trabajo, clave as claveTicket } from './trabajo.js';
+import { trabajo, clave as claveTicket, corregirMaia } from './trabajo.js';
 import { mac } from './mac.js';
 import { telegram, notion, google } from './integraciones.js';
 import { MODELOS_CLAUDE, probarClaude, pedirClaude } from './claude.js';
@@ -1701,6 +1701,7 @@ setTimeout(async () => {
 // Pedidos escritos (Telegram o el chat 💬): misma lógica que la voz, con las herramientas.
 let historialEscrito = [];
 async function resolverEscrito(texto, via) {
+  texto = corregirMaia(texto);
   trabajando('');
   const acciones = crearAcciones(permisosEfectivos(), app);
   const tools = aOpenAI(accionesPara([texto, ...historialEscrito.filter((m) => m.role === 'user').slice(-1).map((m) => m.content)], acciones.declaraciones));
